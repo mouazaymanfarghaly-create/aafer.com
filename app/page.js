@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -142,9 +143,6 @@ export default function HomePage() {
             >
               EN <span>◎</span>
             </button>
-            <Link href="/admin" className="login-button">
-              تسجيل الدخول <span>♙</span>
-            </Link>
           </div>
         </div>
       </header>
