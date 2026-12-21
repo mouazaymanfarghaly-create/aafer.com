@@ -2,300 +2,361 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import {
+  collection,
+  getDocs,
+  query,
+  where,
+} from "firebase/firestore";
 import { db } from "../lib/firebase";
 
 const categories = [
-  { id: "all", name: "كل الفرص" },
-  { id: "scholarship", name: "المنح الدراسية" },
-  { id: "course", name: "الكورسات" },
-  { id: "volunteering", name: "التطوع" },
-  { id: "competition", name: "المسابقات" },
-  { id: "hackathon", name: "الهاكاثونات" },
-  { id: "initiative", name: "المبادرات" },
-  { id: "conference", name: "المؤتمرات" },
-  { id: "forum", name: "المنتديات" },
+  { id: "scholarship", title: "المنح الدراسية", subtitle: "حقق حلمك بالدراسة", icon: "🏛️" },
+  { id: "course", title: "الكورسات", subtitle: "تعلم وطوّر مهاراتك", icon: "💻" },
+  { id: "volunteering", title: "التطوع", subtitle: "كن جزءًا من التغيير", icon: "🤝" },
+  { id: "competition", title: "المسابقات", subtitle: "نافس وحقق إنجازات", icon: "🏆" },
+  { id: "initiative", title: "المبادرات", subtitle: "أطلق أفكارك", icon: "💡" },
+  { id: "conference", title: "المؤتمرات", subtitle: "شارك وتعلّم", icon: "👥" },
 ];
 
-export default function Home() {
+const fallbackImages = {
+  scholarship: "/opportunity-mit.webp",
+  course: "/opportunity-google-course.webp",
+  volunteering: "/opportunity-volunteering.webp",
+  competition: "/opportunity-volunteering.webp",
+  initiative: "/opportunity-volunteering.webp",
+  conference: "/opportunity-volunteering.webp",
+};
+
+function getCategoryLabel(category) {
+  return categories.find((item) => item.id === category)?.title || "فرصة";
+}
+
+function formatDate(value) {
+  if (!value) return "غير محدد";
+  if (typeof value === "string") return value;
+
+  if (value?.toDate) {
+    return value.toDate().toLocaleDateString("ar-EG");
+  }
+
+  return "غير محدد";
+}
+
+export default function HomePage() {
   const [opportunities, setOpportunities] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [category, setCategory] = useState("all");
+  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [activeCategory, setActiveCategory] = useState("all");
 
   useEffect(() => {
+    let active = true;
+
     async function loadOpportunities() {
       try {
-        const q = query(
+        const opportunitiesQuery = query(
           collection(db, "opportunities"),
           where("status", "==", "published")
         );
 
-        const snapshot = await getDocs(q);
+        const snapshot = await getDocs(opportunitiesQuery);
 
-        setOpportunities(
-          snapshot.docs.map((item) => ({
-            id: item.id,
-            ...item.data(),
-          }))
-        );
+        const items = snapshot.docs.map((document) => ({
+          id: document.id,
+          ...document.data(),
+        }));
+
+        items.sort((a, b) => {
+          const dateA = a.createdAt?.toDate?.()?.getTime?.() || 0;
+          const dateB = b.createdAt?.toDate?.()?.getTime?.() || 0;
+          return dateB - dateA;
+        });
+
+        if (active) setOpportunities(items);
       } catch (err) {
-        console.error("Failed to load opportunities:", err);
-        setError(true);
+        console.error("Homepage opportunities error:", err);
+        if (active) {
+          setError("تعذر تحميل الفرص حاليًا. حاول تحديث الصفحة.");
+        }
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
 
     loadOpportunities();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const filteredOpportunities = useMemo(() => {
     const term = search.trim().toLowerCase();
 
     return opportunities.filter((item) => {
+      const category = item.category || item.type || "";
       const matchesCategory =
-        category === "all" || item.category === category;
+        activeCategory === "all" || category === activeCategory;
 
       const searchableText = [
         item.title,
         item.description,
         item.country,
         item.funding,
+        item.category,
       ]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
 
-      return matchesCategory && searchableText.includes(term);
+      return matchesCategory && (!term || searchableText.includes(term));
     });
-  }, [opportunities, category, search]);
+  }, [opportunities, search, activeCategory]);
+
+  const latestOpportunities = filteredOpportunities.slice(0, 3);
 
   return (
-    <main className="home-page">
+    <main className="aafer-home" dir="rtl">
       <header className="site-header">
-        <div className="container header-inner">
-          <Link href="/" className="brand">
-            <span className="brand-symbol">A</span>
-            <span className="brand-name">AAFER</span>
+        <div className="header-inner">
+          <Link href="/" className="brand" aria-label="عافر - الرئيسية">
+            <img src="/aafer-logo-reference.webp" alt="عافر AAFER" />
           </Link>
 
           <nav className="main-nav">
-            <a href="#opportunities">الفرص</a>
+            <a className="active" href="#home">الرئيسية</a>
+            <a href="#categories">الفرص</a>
             <a href="#about">عن عافر</a>
-            <Link href="/admin">الإدارة</Link>
+            <a href="#blog">المدونة</a>
+            <a href="#faq">الأسئلة الشائعة</a>
+            <a href="#contact">تواصل معنا</a>
           </nav>
 
-          <a href="#opportunities" className="header-button">
-            استكشف الآن
-          </a>
+          <div className="header-actions">
+            <button
+              className="language-button"
+              type="button"
+              aria-label="اللغة الإنجليزية"
+              onClick={() => alert("النسخة الإنجليزية قيد التجهيز")}
+            >
+              EN <span>◎</span>
+            </button>
+            <Link href="/admin" className="login-button">
+              تسجيل الدخول <span>♙</span>
+            </Link>
+          </div>
         </div>
       </header>
 
-      <section className="hero-section">
-        <div className="container hero-inner">
-          <div className="hero-text">
-            <span className="hero-label">
-              A WORLD OF OPPORTUNITIES
-            </span>
+      <section className="hero-section" id="home">
+        <div className="hero-background">
+          <img
+            src="/aafer-hero-books-globe.webp"
+            alt="كتب وقبعة تخرج وكرة أرضية"
+          />
+        </div>
 
-            <h1>
-              مستقبلك يبدأ
-              <br />
-              <span>بفرصة تستحقها.</span>
-            </h1>
-
-            <p>
-              اكتشف المنح الدراسية، والكورسات، وفرص التطوع،
-              والمسابقات والفعاليات المحلية والدولية.
-              كل الفرص التي تبحث عنها في مكان واحد.
+        <div className="hero-content">
+          <div className="hero-copy">
+            <p className="hero-kicker">منصة الفرص العالمية</p>
+            <h1>عافر</h1>
+            <h2>فرصتك إلى العالم</h2>
+            <p className="hero-description">
+              منح دراسية • كورسات • تطوع • مسابقات • مؤتمرات والمزيد...
             </p>
 
-            <a href="#opportunities" className="primary-button">
-              اكتشف الفرص
-              <span>←</span>
-            </a>
-
-            <div className="hero-caption">
-              <span className="caption-dot"></span>
-              ابحث، اكتشف، وابدأ رحلتك.
-            </div>
-          </div>
-
-          <div className="hero-decoration">
-            <div className="decoration-circle">
-              <span>A</span>
-              <small>YOUR NEXT STEP</small>
-            </div>
-            <div className="decoration-card">
-              <span>✦</span>
-              <p>فرصتك القادمة قد تغير مستقبلك.</p>
-            </div>
+            <form
+              className="hero-search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                document
+                  .getElementById("latest")
+                  ?.scrollIntoView({ behavior: "smooth" });
+              }}
+            >
+              <button type="submit" aria-label="ابحث">
+                <span>⌕</span>
+              </button>
+              <input
+                type="search"
+                placeholder="ابحث عن فرصة..."
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </form>
           </div>
         </div>
       </section>
 
-      <section className="opportunities-section" id="opportunities">
-        <div className="container">
-          <div className="section-top">
-            <div>
-              <span className="section-label">DISCOVER</span>
-              <h2>استكشف الفرص</h2>
-              <p>اختر المجال الذي يناسب طموحك.</p>
-            </div>
+      <section className="category-section" id="categories">
+        <div className="category-grid">
+          {categories.map((category) => (
+            <button
+              type="button"
+              key={category.id}
+              className={`category-card ${
+                activeCategory === category.id ? "selected" : ""
+              }`}
+              onClick={() =>
+                setActiveCategory(
+                  activeCategory === category.id ? "all" : category.id
+                )
+              }
+            >
+              <span className="category-icon">{category.icon}</span>
+              <strong>{category.title}</strong>
+              <small>{category.subtitle}</small>
+              <span className="category-arrow">←</span>
+            </button>
+          ))}
+        </div>
+      </section>
 
-            <div className="total-count">
-              <strong>{opportunities.length}</strong>
-              <span>فرصة منشورة</span>
-            </div>
+      <section className="stats-strip">
+        <div className="stat-item">
+          <span className="stat-icon">👥</span>
+          <div><strong>50K+</strong><small>مستخدم نشط</small></div>
+        </div>
+        <div className="stat-item">
+          <span className="stat-icon">◎</span>
+          <div><strong>100+</strong><small>دولة حول العالم</small></div>
+        </div>
+        <div className="stat-item">
+          <span className="stat-icon">▣</span>
+          <div><strong>{opportunities.length.toLocaleString("en-US")}+</strong><small>فرصة متاحة</small></div>
+        </div>
+        <div className="stats-message">
+          معًا نبني مستقبلًا أفضل
+          <span />
+        </div>
+      </section>
+
+      <section className="latest-section" id="latest">
+        <div className="section-heading">
+          <div>
+            <h2>أحدث الفرص</h2>
+            <span className="heading-underline" />
           </div>
+          <button
+            type="button"
+            className="show-all"
+            onClick={() => {
+              setActiveCategory("all");
+              setSearch("");
+            }}
+          >
+            عرض الكل ←
+          </button>
+        </div>
 
-          <div className="search-container">
-            <span className="search-icon">⌕</span>
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="ابحث باسم الفرصة أو الدولة أو المجال..."
-              aria-label="البحث عن فرصة"
-            />
+        {loading ? (
+          <div className="empty-state">جاري تحميل الفرص...</div>
+        ) : error ? (
+          <div className="empty-state error-state">{error}</div>
+        ) : latestOpportunities.length === 0 ? (
+          <div className="empty-state">
+            {search || activeCategory !== "all"
+              ? "لا توجد فرص مطابقة لبحثك."
+              : "لا توجد فرص منشورة حاليًا."}
           </div>
+        ) : (
+          <div className="opportunity-grid">
+            {latestOpportunities.map((item) => {
+              const category = item.category || item.type || "scholarship";
+              const image = item.image || fallbackImages[category] || fallbackImages.scholarship;
 
-          <div className="category-list">
-            {categories.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setCategory(item.id)}
-                className={
-                  category === item.id
-                    ? "category-button selected"
-                    : "category-button"
-                }
-              >
-                {item.name}
-              </button>
-            ))}
-          </div>
-
-          {loading ? (
-            <div className="status-message">
-              <span className="loader"></span>
-              جاري تحميل الفرص...
-            </div>
-          ) : error ? (
-            <div className="status-message">
-              تعذر تحميل الفرص حاليًا. حاول تحديث الصفحة.
-            </div>
-          ) : filteredOpportunities.length === 0 ? (
-            <div className="empty-state">
-              <span className="empty-icon">✦</span>
-              <h3>لا توجد فرص مطابقة</h3>
-              <p>
-                لم نعثر على فرص تناسب بحثك حاليًا.
-                جرّب تغيير كلمات البحث أو التصنيف.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch("");
-                  setCategory("all");
-                }}
-              >
-                عرض كل الفرص
-              </button>
-            </div>
-          ) : (
-            <div className="opportunity-grid">
-              {filteredOpportunities.map((item) => (
+              return (
                 <article className="opportunity-card" key={item.id}>
-                  {item.image ? (
-                    <img
-                      src={item.image}
-                      alt={item.title || "صورة الفرصة"}
-                      className="opportunity-image"
-                    />
-                  ) : (
-                    <div className="opportunity-placeholder">
-                      <span>AAFER</span>
-                      <small>OPPORTUNITY</small>
-                    </div>
-                  )}
+                  <div className="opportunity-image">
+                    <img src={image} alt={item.title || "صورة الفرصة"} />
+                    <span className="opportunity-badge">
+                      {getCategoryLabel(category)}
+                    </span>
+                  </div>
 
                   <div className="opportunity-content">
-                    <span className="opportunity-category">
-                      {categories.find(
-                        (c) => c.id === item.category
-                      )?.name || "فرصة"}
-                    </span>
-
                     <h3>{item.title || "فرصة جديدة"}</h3>
-
-                    <p className="opportunity-description">
-                      {item.description || "اكتشف تفاصيل هذه الفرصة."}
+                    <p className="opportunity-country">
+                      <span>⌖</span> {item.country || "متاح للجميع"}
                     </p>
-
-                    <div className="opportunity-info">
-                      {item.country && (
-                        <span>📍 {item.country}</span>
-                      )}
-                      {item.deadline && (
-                        <span>آخر موعد: {item.deadline}</span>
-                      )}
-                    </div>
-
+                    <p className="opportunity-deadline">
+                      <span>▦</span> آخر موعد: {formatDate(item.deadline)}
+                    </p>
                     <Link
                       href={`/opportunity/${item.id}`}
-                      className="details-link"
+                      className="opportunity-button"
                     >
-                      عرض التفاصيل
-                      <span>←</span>
+                      عرض التفاصيل ←
                     </Link>
                   </div>
                 </article>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-
-      <section className="about-section" id="about">
-        <div className="container about-inner">
-          <div>
-            <span className="section-label">ABOUT AAFER</span>
-            <h2>
-              الفرص موجودة،
-              <br />
-              <span>ابدأ البحث عنها.</span>
-            </h2>
+              );
+            })}
           </div>
-
-          <p>
-            عافر منصة تهدف إلى مساعدة الشباب على الوصول إلى
-            الفرص التعليمية والمهنية والتطوعية، واكتشاف
-            المسارات التي تساعدهم على تطوير مهاراتهم
-            وتحقيق طموحاتهم.
-          </p>
-        </div>
+        )}
       </section>
 
-      <footer className="site-footer">
-        <div className="container footer-inner">
-          <Link href="/" className="brand">
-            <span className="brand-symbol">A</span>
-            <span className="brand-name">AAFER</span>
-          </Link>
+      <section className="newsletter-section" id="blog">
+        <div className="newsletter-icon">➤</div>
+        <div className="newsletter-copy">
+          <h2>ابقَ على اطلاع بأحدث الفرص</h2>
+          <p>اشترك في نشرتنا البريدية لتصلك الفرص الجديدة أولًا بأول</p>
+        </div>
+        <form
+          className="newsletter-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            alert("سيتم تفعيل الاشتراك البريدي قريبًا.");
+          }}
+        >
+          <input type="email" placeholder="أدخل بريدك الإلكتروني" required />
+          <button type="submit">اشتراك</button>
+        </form>
+      </section>
 
-          <p>
-            © {new Date().getFullYear()} AAFER — جميع الحقوق محفوظة.
-          </p>
+      <footer className="site-footer" id="contact">
+        <div className="footer-brand">
+          <img src="/aafer-logo-reference.webp" alt="عافر AAFER" />
+          <p>فرص بلا حدود</p>
+        </div>
 
-          <a href="#top" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
-            العودة للأعلى ↑
-          </a>
+        <div className="footer-column">
+          <h3>روابط سريعة</h3>
+          <a href="#home">الرئيسية</a>
+          <a href="#about">عن عافر</a>
+          <a href="#blog">المدونة</a>
+        </div>
+
+        <div className="footer-column">
+          <h3>أقسام الموقع</h3>
+          <a href="#categories">المنح الدراسية</a>
+          <a href="#categories">الكورسات</a>
+          <a href="#categories">التطوع</a>
+        </div>
+
+        <div className="footer-column">
+          <h3>تواصل معنا</h3>
+          <div className="social-links">
+            <a href="#contact" aria-label="Facebook">f</a>
+            <a href="#contact" aria-label="X">𝕏</a>
+            <a href="#contact" aria-label="LinkedIn">in</a>
+            <a href="#contact" aria-label="YouTube">▶</a>
+          </div>
+        </div>
+
+        <div className="footer-bottom">
+          <span>© 2026 عافر AAFER. جميع الحقوق محفوظة.</span>
+          <div><a href="#contact">سياسة الخصوصية</a><a href="#contact">شروط الاستخدام</a></div>
         </div>
       </footer>
+
+      <section className="sr-only" id="about">
+        عافر منصة للفرص التعليمية والتطوعية والمسابقات والمؤتمرات.
+      </section>
+      <section className="sr-only" id="faq">
+        الأسئلة الشائعة حول منصة عافر.
+      </section>
     </main>
   );
 }
