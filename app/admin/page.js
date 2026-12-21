@@ -1,391 +1,1070 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
-  signOut
+  signOut,
 } from "firebase/auth";
 
 import {
+  addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
-  addDoc,
+  serverTimestamp,
   updateDoc,
-  deleteDoc,
-  serverTimestamp
 } from "firebase/firestore";
 
-import { auth, db } from "../../../lib/firebase";
-import { categories } from "../../../lib/categories";
+import { auth, db } from "../../lib/firebase";
 
-const initialForm = {
+const CATEGORIES = [
+  { value: "scholarship", label: "منح دراسية" },
+  { value: "course", label: "كورسات ودورات" },
+  { value: "volunteering", label: "تطوع" },
+  { value: "competition", label: "مسابقات" },
+  { value: "hackathon", label: "هاكاثونات" },
+  { value: "initiative", label: "مبادرات" },
+  { value: "conference", label: "مؤتمرات" },
+  { value: "forum", label: "منتديات" },
+];
+
+const EMPTY_FORM = {
   title: "",
+  category: "scholarship",
   description: "",
-  category: "scholarships",
   country: "",
   deadline: "",
   funding: "",
-  image: "",
-  link: "",
-  status: "draft"
+  officialUrl: "",
+  imageUrl: "",
+  status: "published",
 };
 
 export default function AdminPage() {
   const [user, setUser] = useState(null);
-  const [ready, setReady] = useState(false);
-  const [allowed, setAllowed] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
+  const [checking, setChecking] = useState(true);
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState("");
-  const [items, setItems] = useState([]);
-  const [form, setForm] = useState(initialForm);
-  const [editing, setEditing] = useState("");
-  const [tab, setTab] = useState("list");
-  const [busy, setBusy] = useState(false);
 
-  async function loadItems() {
-    const snapshot = await getDocs(
-      collection(db, "opportunities")
-    );
+  const [opportunities, setOpportunities] = useState([]);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [editingId, setEditingId] = useState(null);
 
-    setItems(
-      snapshot.docs.map(d => ({
-        id: d.id,
-        ...d.data()
-      }))
-    );
-  }
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
   useEffect(() => {
-    return onAuthStateChanged(auth, async currentUser => {
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
-      setAllowed(false);
-      setReady(false);
+      setAuthorized(false);
 
-      if (currentUser) {
-        try {
-          const admin = await getDoc(
-            doc(db, "admins", currentUser.uid)
-          );
-
-          if (admin.exists() && admin.data().active === true) {
-            setAllowed(true);
-            await loadItems();
-          } else {
-            setMessage("ليس لديك صلاحية دخول الأدمن");
-          }
-        } catch {
-          setMessage("تعذر تحميل بيانات لوحة التحكم");
-        }
+      if (!currentUser) {
+        setChecking(false);
+        return;
       }
 
-      setReady(true);
+      try {
+        const adminRef = doc(db, "admins", currentUser.uid);
+        const adminSnap = await getDoc(adminRef);
+
+        if (adminSnap.exists() && adminSnap.data().active === true) {
+          setAuthorized(true);
+          await loadOpportunities();
+        } else {
+          await signOut(auth);
+          setError("هذا الحساب غير مصرح له بدخول لوحة الإدارة.");
+        }
+      } catch (err) {
+        console.error(err);
+        setError("تعذر التحقق من صلاحيات الحساب.");
+      }
+
+      setChecking(false);
     });
+
+    return () => unsubscribe();
   }, []);
 
-  async function login(e) {
-    e.preventDefault();
-    setBusy(true);
-    setMessage("");
+  async function loadOpportunities() {
+    setLoading(true);
 
     try {
-      await signInWithEmailAndPassword(
-        auth,
-        email,
-        password
-      );
-    } catch {
-      setMessage("البريد الإلكتروني أو كلمة المرور غير صحيحة");
-    } finally {
-      setBusy(false);
+      const snapshot = await getDocs(collection(db, "opportunities"));
+
+      const items = snapshot.docs.map((item) => ({
+        id: item.id,
+        ...item.data(),
+      }));
+
+      items.sort((a, b) => {
+        const dateA = a.createdAt?.seconds || 0;
+        const dateB = b.createdAt?.seconds || 0;
+        return dateB - dateA;
+      });
+
+      setOpportunities(items);
+    } catch (err) {
+      console.error(err);
+      setError("حدث خطأ أثناء تحميل الفرص.");
     }
+
+    setLoading(false);
   }
 
-  async function save(e) {
+  async function handleLogin(e) {
     e.preventDefault();
-    if (!allowed || busy) return;
-
-    setBusy(true);
+    setError("");
+    setLoading(true);
 
     try {
-      if (editing) {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+    } catch (err) {
+      console.error(err);
+
+      const messages = {
+        "auth/invalid-credential": "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+        "auth/user-not-found": "هذا الحساب غير موجود.",
+        "auth/wrong-password": "كلمة المرور غير صحيحة.",
+        "auth/invalid-email": "البريد الإلكتروني غير صحيح.",
+        "auth/too-many-requests": "محاولات كثيرة. حاول مرة أخرى لاحقًا.",
+      };
+
+      setError(messages[err.code] || "تعذر تسجيل الدخول. حاول مرة أخرى.");
+    }
+
+    setLoading(false);
+  }
+
+  function handleChange(e) {
+    const { name, value } = e.target;
+
+    setForm((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+  }
+
+  async function handleSave(e) {
+    e.preventDefault();
+
+    if (!form.title.trim() || !form.description.trim()) {
+      setError("يرجى إدخال عنوان الفرصة والوصف.");
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      const opportunityData = {
+        ...form,
+        title: form.title.trim(),
+        description: form.description.trim(),
+        updatedAt: serverTimestamp(),
+        updatedBy: user.uid,
+      };
+
+      if (editingId) {
         await updateDoc(
-          doc(db, "opportunities", editing),
-          {
-            ...form,
-            updatedAt: serverTimestamp()
-          }
+          doc(db, "opportunities", editingId),
+          opportunityData
         );
+
+        setSuccess("تم تحديث الفرصة بنجاح.");
       } else {
         await addDoc(collection(db, "opportunities"), {
-          ...form,
+          ...opportunityData,
           createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
+          createdBy: user.uid,
         });
+
+        setSuccess("تمت إضافة الفرصة بنجاح.");
       }
 
-      setForm(initialForm);
-      setEditing("");
-      setTab("list");
-      setMessage("تم حفظ الفرصة بنجاح");
-      await loadItems();
-    } catch {
-      setMessage("تعذر حفظ الفرصة");
-    } finally {
-      setBusy(false);
+      setForm(EMPTY_FORM);
+      setEditingId(null);
+
+      await loadOpportunities();
+    } catch (err) {
+      console.error(err);
+      setError("تعذر حفظ الفرصة. تحقق من صلاحيات Firestore.");
     }
+
+    setSaving(false);
   }
 
-  async function remove(id) {
-    if (!allowed || !confirm("هل تريد حذف الفرصة؟")) return;
+  function startEditing(item) {
+    setEditingId(item.id);
+
+    setForm({
+      title: item.title || "",
+      category: item.category || "scholarship",
+      description: item.description || "",
+      country: item.country || "",
+      deadline: item.deadline || "",
+      funding: item.funding || "",
+      officialUrl: item.officialUrl || "",
+      imageUrl: item.imageUrl || "",
+      status: item.status || "published",
+    });
+
+    setError("");
+    setSuccess("");
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function cancelEditing() {
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+    setError("");
+    setSuccess("");
+  }
+
+  async function handleDelete(id) {
+    const confirmed = window.confirm(
+      "هل أنت متأكد من حذف هذه الفرصة نهائيًا؟"
+    );
+
+    if (!confirmed) return;
+
+    setError("");
+    setSuccess("");
 
     try {
       await deleteDoc(doc(db, "opportunities", id));
-      await loadItems();
-      setMessage("تم حذف الفرصة");
-    } catch {
-      setMessage("تعذر حذف الفرصة");
+      setSuccess("تم حذف الفرصة بنجاح.");
+      await loadOpportunities();
+    } catch (err) {
+      console.error(err);
+      setError("تعذر حذف الفرصة.");
     }
   }
 
-  function edit(item) {
-    const { id, createdAt, updatedAt, ...data } = item;
-    setForm({ ...initialForm, ...data });
-    setEditing(id);
-    setTab("form");
-    setMessage("");
+  async function handleLogout() {
+    await signOut(auth);
+    setAuthorized(false);
+    setOpportunities([]);
   }
 
-  function newOpportunity() {
-    setForm(initialForm);
-    setEditing("");
-    setTab("form");
-    setMessage("");
-  }
+  const publishedCount = opportunities.filter(
+    (item) => item.status === "published"
+  ).length;
 
-  if (!ready) {
-    return <main className="section">جاري التحميل...</main>;
-  }
+  const draftCount = opportunities.filter(
+    (item) => item.status === "draft"
+  ).length;
 
-  if (!user || !allowed) {
+  if (checking) {
     return (
-      <main className="login" dir="rtl">
-        <form onSubmit={login}>
-          <h1>دخول الأدمن</h1>
-          <p>عافر | AAFER</p>
+      <main className="admin-loading" dir="rtl">
+        <div className="loader"></div>
+        <p>جاري التحقق من صلاحيات الدخول...</p>
+      </main>
+    );
+  }
 
-          {!user ? (
-            <>
-              <input
-                type="email"
-                placeholder="البريد الإلكتروني"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                required
-              />
+  if (!user || !authorized) {
+    return (
+      <main className="admin-login" dir="rtl">
+        <div className="login-card">
+          <div className="admin-logo">AAF<span>ER</span></div>
 
-              <input
-                type="password"
-                placeholder="كلمة المرور"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                required
-              />
+          <div className="login-icon">✦</div>
 
-              <button disabled={busy}>
-                تسجيل الدخول
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => signOut(auth)}
-            >
-              تسجيل الخروج
+          <h1>لوحة الإدارة</h1>
+          <p>تسجيل الدخول للمسؤولين المعتمدين فقط</p>
+
+          <form onSubmit={handleLogin}>
+            <label>البريد الإلكتروني</label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="admin@example.com"
+              required
+            />
+
+            <label>كلمة المرور</label>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="أدخل كلمة المرور"
+              required
+            />
+
+            {error && <div className="admin-alert error">{error}</div>}
+
+            <button className="primary-btn" disabled={loading}>
+              {loading ? "جاري تسجيل الدخول..." : "تسجيل الدخول"}
             </button>
-          )}
+          </form>
 
-          <p>{message}</p>
-        </form>
+          <a href="/" className="back-home">العودة إلى الموقع الرئيسي</a>
+        </div>
+
+        <AdminStyles />
       </main>
     );
   }
 
   return (
-    <main className="admin" dir="rtl">
-      <aside>
-        <h2>عافر | AAFER</h2>
+    <main className="admin-dashboard" dir="rtl">
+      <header className="admin-header">
+        <div>
+          <div className="admin-logo">AAF<span>ER</span></div>
+          <p>نظام إدارة الفرص</p>
+        </div>
 
-        <button onClick={() => setTab("list")}>
-          لوحة التحكم
-        </button>
+        <div className="header-actions">
+          <a href="/" className="outline-btn">عرض الموقع</a>
+          <button className="logout-btn" onClick={handleLogout}>
+            تسجيل الخروج
+          </button>
+        </div>
+      </header>
 
-        <button onClick={newOpportunity}>
-          إضافة فرصة
-        </button>
+      <section className="admin-welcome">
+        <div>
+          <span className="eyebrow">ADMINISTRATION PANEL</span>
+          <h1>مرحبًا بك في لوحة التحكم</h1>
+          <p>من هنا يمكنك إدارة الفرص المنشورة على منصة عافر.</p>
+        </div>
+        <div className="welcome-symbol">✦</div>
+      </section>
 
-        <a href="/">الموقع الرئيسي</a>
+      <section className="stats-grid">
+        <div className="stat-card">
+          <span>إجمالي الفرص</span>
+          <strong>{opportunities.length}</strong>
+        </div>
 
-        <button onClick={() => signOut(auth)}>
-          تسجيل الخروج
-        </button>
-      </aside>
+        <div className="stat-card">
+          <span>الفرص المنشورة</span>
+          <strong>{publishedCount}</strong>
+        </div>
 
-      <section className="section">
-        <h1>لوحة تحكم عافر</h1>
-        <p>{message}</p>
+        <div className="stat-card">
+          <span>المسودات</span>
+          <strong>{draftCount}</strong>
+        </div>
 
-        {tab === "list" ? (
-          <>
-            <div className="metrics">
-              <div>
-                إجمالي الفرص
-                <b>{items.length}</b>
-              </div>
+        <div className="stat-card">
+          <span>التصنيفات</span>
+          <strong>{CATEGORIES.length}</strong>
+        </div>
+      </section>
 
-              <div>
-                الفرص المنشورة
-                <b>
-                  {items.filter(
-                    x => x.status === "published"
-                  ).length}
-                </b>
-              </div>
+      {error && <div className="admin-alert error">{error}</div>}
+      {success && <div className="admin-alert success">{success}</div>}
 
-              <div>
-                المسودات
-                <b>
-                  {items.filter(
-                    x => x.status === "draft"
-                  ).length}
-                </b>
-              </div>
+      <section className="admin-section">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">OPPORTUNITY MANAGEMENT</span>
+            <h2>{editingId ? "تعديل الفرصة" : "إضافة فرصة جديدة"}</h2>
+          </div>
+
+          {editingId && (
+            <button className="outline-btn" onClick={cancelEditing}>
+              إلغاء التعديل
+            </button>
+          )}
+        </div>
+
+        <form className="opportunity-form" onSubmit={handleSave}>
+          <div className="form-grid">
+            <div className="field full">
+              <label>عنوان الفرصة *</label>
+              <input
+                name="title"
+                value={form.title}
+                onChange={handleChange}
+                placeholder="مثال: منحة دراسية ممولة بالكامل..."
+                required
+              />
             </div>
 
-            <h2>إدارة الفرص</h2>
-
-            {items.length === 0 && (
-              <p>لا توجد فرص حتى الآن.</p>
-            )}
-
-            {items.map(item => (
-              <div className="adminrow" key={item.id}>
-                <b>{item.title}</b>
-
-                <span>
-                  {item.status === "published"
-                    ? "منشورة"
-                    : "مسودة"}
-                </span>
-
-                <button onClick={() => edit(item)}>
-                  تعديل
-                </button>
-
-                <button onClick={() => remove(item.id)}>
-                  حذف
-                </button>
-              </div>
-            ))}
-          </>
-        ) : (
-          <form className="editor" onSubmit={save}>
-            <h2>
-              {editing ? "تعديل فرصة" : "إضافة فرصة جديدة"}
-            </h2>
-
-            {[
-              ["title", "عنوان الفرصة"],
-              ["country", "الدولة"],
-              ["deadline", "آخر موعد للتقديم"],
-              ["funding", "نوع التمويل"],
-              ["image", "رابط الصورة"],
-              ["link", "رابط التقديم الرسمي"]
-            ].map(([key, label]) => (
-              <label key={key}>
-                {label}
-
-                <input
-                  type={
-                    key === "deadline"
-                      ? "date"
-                      : ["image", "link"].includes(key)
-                      ? "url"
-                      : "text"
-                  }
-                  required={["title", "link"].includes(key)}
-                  value={form[key] || ""}
-                  onChange={e =>
-                    setForm({
-                      ...form,
-                      [key]: e.target.value
-                    })
-                  }
-                />
-              </label>
-            ))}
-
-            <label>
-              وصف الفرصة
-
-              <textarea
-                required
-                value={form.description}
-                onChange={e =>
-                  setForm({
-                    ...form,
-                    description: e.target.value
-                  })
-                }
-              />
-            </label>
-
-            <label>
-              القسم
-
+            <div className="field">
+              <label>التصنيف *</label>
               <select
+                name="category"
                 value={form.category}
-                onChange={e =>
-                  setForm({
-                    ...form,
-                    category: e.target.value
-                  })
-                }
+                onChange={handleChange}
               >
-                {categories.map(([id, name]) => (
-                  <option key={id} value={id}>
-                    {name}
+                {CATEGORIES.map((category) => (
+                  <option key={category.value} value={category.value}>
+                    {category.label}
                   </option>
                 ))}
               </select>
-            </label>
+            </div>
 
-            <label>
-              حالة الفرصة
+            <div className="field">
+              <label>الدولة أو النطاق</label>
+              <input
+                name="country"
+                value={form.country}
+                onChange={handleChange}
+                placeholder="مصر / دولي / عن بُعد"
+              />
+            </div>
 
+            <div className="field">
+              <label>آخر موعد للتقديم</label>
+              <input
+                type="date"
+                name="deadline"
+                value={form.deadline}
+                onChange={handleChange}
+              />
+            </div>
+
+            <div className="field">
+              <label>التمويل أو التكلفة</label>
+              <input
+                name="funding"
+                value={form.funding}
+                onChange={handleChange}
+                placeholder="ممولة بالكامل / مجانية / جزئية"
+              />
+            </div>
+
+            <div className="field full">
+              <label>وصف الفرصة *</label>
+              <textarea
+                name="description"
+                value={form.description}
+                onChange={handleChange}
+                placeholder="اكتب تفاصيل الفرصة وشروط التقديم..."
+                rows="6"
+                required
+              />
+            </div>
+
+            <div className="field full">
+              <label>رابط التقديم الرسمي</label>
+              <input
+                type="url"
+                name="officialUrl"
+                value={form.officialUrl}
+                onChange={handleChange}
+                placeholder="https://..."
+              />
+            </div>
+
+            <div className="field full">
+              <label>رابط صورة الفرصة</label>
+              <input
+                type="url"
+                name="imageUrl"
+                value={form.imageUrl}
+                onChange={handleChange}
+                placeholder="https://..."
+              />
+            </div>
+
+            <div className="field">
+              <label>حالة الفرصة</label>
               <select
+                name="status"
                 value={form.status}
-                onChange={e =>
-                  setForm({
-                    ...form,
-                    status: e.target.value
-                  })
-                }
+                onChange={handleChange}
               >
+                <option value="published">منشورة</option>
                 <option value="draft">مسودة</option>
-                <option value="published">نشر</option>
               </select>
-            </label>
+            </div>
+          </div>
 
-            <button disabled={busy}>
-              {busy ? "جاري الحفظ..." : "حفظ الفرصة"}
-            </button>
-          </form>
+          <button className="primary-btn save-btn" disabled={saving}>
+            {saving
+              ? "جاري الحفظ..."
+              : editingId
+                ? "حفظ التعديلات"
+                : "إضافة الفرصة"}
+          </button>
+        </form>
+      </section>
+
+      <section className="admin-section">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">PUBLISHED CONTENT</span>
+            <h2>إدارة الفرص</h2>
+            <p>جميع الفرص الموجودة في قاعدة البيانات.</p>
+          </div>
+
+          <button className="outline-btn" onClick={loadOpportunities}>
+            تحديث القائمة ↻
+          </button>
+        </div>
+
+        {loading ? (
+          <p className="empty-state">جاري تحميل الفرص...</p>
+        ) : opportunities.length === 0 ? (
+          <p className="empty-state">لا توجد فرص مضافة حتى الآن.</p>
+        ) : (
+          <div className="opportunities-list">
+            {opportunities.map((item) => {
+              const category = CATEGORIES.find(
+                (cat) => cat.value === item.category
+              );
+
+              return (
+                <article className="opportunity-item" key={item.id}>
+                  <div className="opportunity-info">
+                    <div className="item-meta">
+                      <span className="category-tag">
+                        {category?.label || item.category}
+                      </span>
+
+                      <span
+                        className={
+                          item.status === "published"
+                            ? "status published"
+                            : "status draft"
+                        }
+                      >
+                        {item.status === "published" ? "منشورة" : "مسودة"}
+                      </span>
+                    </div>
+
+                    <h3>{item.title}</h3>
+
+                    <p>
+                      {item.description?.length > 160
+                        ? item.description.slice(0, 160) + "..."
+                        : item.description}
+                    </p>
+
+                    <div className="item-details">
+                      {item.country && <span>🌍 {item.country}</span>}
+                      {item.deadline && <span>📅 {item.deadline}</span>}
+                      {item.funding && <span>✦ {item.funding}</span>}
+                    </div>
+                  </div>
+
+                  <div className="item-actions">
+                    <button
+                      className="edit-btn"
+                      onClick={() => startEditing(item)}
+                    >
+                      تعديل
+                    </button>
+
+                    <button
+                      className="delete-btn"
+                      onClick={() => handleDelete(item.id)}
+                    >
+                      حذف
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         )}
       </section>
+
+      <footer className="admin-footer">
+        AAFER — إدارة الفرص وصناعة المستقبل
+      </footer>
+
+      <AdminStyles />
     </main>
+  );
+}
+
+function AdminStyles() {
+  return (
+    <style jsx global>{`
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: #f5f7f5;
+        color: #172d36;
+        font-family: Arial, Tahoma, sans-serif;
+      }
+
+      button, input, textarea, select {
+        font: inherit;
+      }
+
+      button {
+        cursor: pointer;
+      }
+
+      .admin-loading, .admin-login {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+
+      .admin-loading {
+        flex-direction: column;
+        gap: 14px;
+        color: #52666b;
+      }
+
+      .loader {
+        width: 38px;
+        height: 38px;
+        border: 4px solid #dce5df;
+        border-top-color: #1e654f;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+
+      .login-card {
+        width: 100%;
+        max-width: 440px;
+        background: white;
+        padding: 42px;
+        border-radius: 20px;
+        box-shadow: 0 12px 45px #183b3010;
+        border: 1px solid #e5ebe7;
+      }
+
+      .admin-logo {
+        color: #17394a;
+        font-size: 30px;
+        font-weight: 900;
+        letter-spacing: 2px;
+      }
+
+      .admin-logo span {
+        color: #267253;
+      }
+
+      .login-icon {
+        margin-top: 28px;
+        color: #267253;
+        font-size: 30px;
+      }
+
+      .login-card h1 {
+        margin: 10px 0;
+        font-size: 27px;
+      }
+
+      .login-card > p, .admin-welcome p {
+        color: #718087;
+        line-height: 1.8;
+      }
+
+      .login-card form {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin-top: 28px;
+      }
+
+      .login-card label, .field label {
+        font-size: 14px;
+        font-weight: 700;
+        margin-bottom: 5px;
+      }
+
+      .login-card input, .field input, .field textarea, .field select {
+        width: 100%;
+        border: 1px solid #dce5df;
+        background: #fbfcfb;
+        padding: 13px 14px;
+        border-radius: 9px;
+        outline: none;
+        color: #172d36;
+      }
+
+      .login-card input:focus, .field input:focus,
+      .field textarea:focus, .field select:focus {
+        border-color: #267253;
+        box-shadow: 0 0 0 3px #26725315;
+      }
+
+      .primary-btn {
+        border: 0;
+        border-radius: 9px;
+        padding: 14px 22px;
+        background: #1d624b;
+        color: white;
+        font-weight: 700;
+        transition: 0.2s;
+      }
+
+      .primary-btn:hover {
+        background: #164c3a;
+      }
+
+      .primary-btn:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+
+      .login-card .primary-btn {
+        margin-top: 10px;
+      }
+
+      .back-home {
+        display: block;
+        text-align: center;
+        margin-top: 24px;
+        color: #60736c;
+        text-decoration: none;
+        font-size: 14px;
+      }
+
+      .admin-dashboard {
+        max-width: 1250px;
+        margin: auto;
+        padding: 28px 24px 45px;
+      }
+
+      .admin-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        padding-bottom: 22px;
+        border-bottom: 1px solid #e1e8e3;
+      }
+
+      .admin-header p {
+        margin: 5px 0 0;
+        color: #718087;
+        font-size: 13px;
+      }
+
+      .header-actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .outline-btn, .logout-btn, .edit-btn, .delete-btn {
+        border: 1px solid #dce5df;
+        background: white;
+        color: #24433a;
+        padding: 10px 16px;
+        border-radius: 8px;
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .logout-btn, .delete-btn {
+        color: #a43c3c;
+        border-color: #f0dada;
+      }
+
+      .admin-welcome {
+        margin: 30px 0;
+        padding: 30px;
+        border-radius: 16px;
+        background: #17394a;
+        color: white;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        overflow: hidden;
+      }
+
+      .admin-welcome h1 {
+        margin: 10px 0;
+        font-size: clamp(23px, 4vw, 34px);
+      }
+
+      .admin-welcome p {
+        color: #d0dedb;
+        margin-bottom: 0;
+      }
+
+      .eyebrow {
+        color: #78ae91;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 1.5px;
+      }
+
+      .welcome-symbol {
+        font-size: 85px;
+        color: #83b99b;
+        opacity: 0.7;
+      }
+
+      .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 15px;
+        margin-bottom: 30px;
+      }
+
+      .stat-card {
+        background: white;
+        border: 1px solid #e5ebe7;
+        border-radius: 13px;
+        padding: 22px;
+      }
+
+      .stat-card span {
+        display: block;
+        color: #718087;
+        font-size: 13px;
+      }
+
+      .stat-card strong {
+        display: block;
+        color: #1d624b;
+        font-size: 30px;
+        margin-top: 10px;
+      }
+
+      .admin-section {
+        background: white;
+        border: 1px solid #e5ebe7;
+        border-radius: 15px;
+        padding: 27px;
+        margin-top: 22px;
+      }
+
+      .section-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 15px;
+        margin-bottom: 25px;
+      }
+
+      .section-heading h2 {
+        font-size: 23px;
+        margin: 8px 0;
+      }
+
+      .section-heading p {
+        color: #718087;
+        margin: 0;
+        font-size: 13px;
+      }
+
+      .form-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 19px;
+      }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .field.full {
+        grid-column: 1 / -1;
+      }
+
+      .field textarea {
+        resize: vertical;
+        line-height: 1.8;
+      }
+
+      .save-btn {
+        margin-top: 22px;
+        min-width: 180px;
+      }
+
+      .opportunities-list {
+        display: flex;
+        flex-direction: column;
+        gap: 13px;
+      }
+
+      .opportunity-item {
+        border: 1px solid #e6ece8;
+        border-radius: 12px;
+        padding: 20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 20px;
+      }
+
+      .opportunity-info {
+        min-width: 0;
+      }
+
+      .item-meta {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+
+      .category-tag, .status {
+        padding: 5px 10px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .category-tag {
+        background: #edf4ef;
+        color: #28634c;
+      }
+
+      .status.published {
+        background: #e8f4ec;
+        color: #26734d;
+      }
+
+      .status.draft {
+        background: #f4f0e5;
+        color: #94702b;
+      }
+
+      .opportunity-item h3 {
+        margin: 12px 0 7px;
+        font-size: 18px;
+      }
+
+      .opportunity-item p {
+        color: #718087;
+        font-size: 13px;
+        line-height: 1.8;
+        margin: 0;
+      }
+
+      .item-details {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        margin-top: 12px;
+        color: #63756e;
+        font-size: 12px;
+      }
+
+      .item-actions {
+        display: flex;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .edit-btn {
+        color: #1d624b;
+        border-color: #d4e7dc;
+      }
+
+      .empty-state {
+        text-align: center;
+        padding: 35px;
+        color: #718087;
+        background: #fafcfb;
+        border-radius: 10px;
+      }
+
+      .admin-alert {
+        padding: 13px 16px;
+        border-radius: 9px;
+        margin: 15px 0;
+        font-size: 13px;
+        line-height: 1.7;
+      }
+
+      .admin-alert.error {
+        background: #fff0ef;
+        color: #a43c3c;
+        border: 1px solid #f2d4d1;
+      }
+
+      .admin-alert.success {
+        background: #edf7ef;
+        color: #276442;
+        border: 1px solid #d5e9da;
+      }
+
+      .admin-footer {
+        text-align: center;
+        color: #84928c;
+        padding: 35px 0 0;
+        font-size: 12px;
+      }
+
+      @media (max-width: 750px) {
+        .stats-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+
+        .admin-welcome {
+          padding: 23px;
+        }
+
+        .welcome-symbol {
+          font-size: 55px;
+        }
+
+        .opportunity-item {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+
+        .item-actions {
+          width: 100%;
+        }
+
+        .item-actions button {
+          flex: 1;
+        }
+      }
+
+      @media (max-width: 520px) {
+        .admin-dashboard {
+          padding: 18px 13px 35px;
+        }
+
+        .admin-header {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+
+        .admin-section {
+          padding: 18px 14px;
+        }
+
+        .form-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .field.full {
+          grid-column: auto;
+        }
+
+        .section-heading {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+
+        .login-card {
+          padding: 28px 22px;
+        }
+      }
+    `}</style>
   );
 }
