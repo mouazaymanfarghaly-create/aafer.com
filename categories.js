@@ -1,0 +1,1 @@
+export const categories=[["scholarships","المنح الدراسية","Scholarships"],["courses","الكورسات","Courses"],["volunteering","التطوع","Volunteering"],["competitions","المسابقات","Competitions"],["hackathons","الهاكاثون","Hackathons"],["initiatives","المبادرات","Initiatives"],["conferences","المؤتمرات","Conferences"],["forums","المنتديات","Forums"]];
