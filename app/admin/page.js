@@ -53,6 +53,7 @@ const SUBCATEGORIES = [
   "عربي",
   "إنجليزي",
   "تحقق من الشهادة",
+  "تسويق",
 ];
 
 const EMPTY_FORM = {

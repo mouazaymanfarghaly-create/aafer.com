@@ -54,7 +54,9 @@ export default function Detail() {
 
       {x ? (
         <article className="detail">
-          {x.image && <img src={x.image} alt="" />}
+          {(x.imageUrl || x.image) && (
+            <img src={x.imageUrl || x.image} alt="" />
+          )}
 
           <h1>{x.title}</h1>
           <p>{x.description}</p>
@@ -62,10 +64,10 @@ export default function Detail() {
           <p>آخر موعد: {x.deadline}</p>
           <p>التمويل: {x.funding}</p>
 
-          {/^https?:\/\//i.test(x.link || "") && (
+          {/^https?:\/\//i.test(x.officialUrl || x.link || "") && (
             <a
               className="action"
-              href={x.link}
+              href={x.officialUrl || x.link}
               target="_blank"
               rel="noopener noreferrer"
             >

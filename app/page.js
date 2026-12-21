@@ -80,6 +80,7 @@ export default function HomePage() {
   const [activeCategory, setActiveCategory] = useState("all");
   const [activeSubcategory, setActiveSubcategory] = useState("all");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -157,7 +158,15 @@ export default function HomePage() {
     });
   }, [opportunities, search, activeCategory, activeSubcategory]);
 
-  const latestOpportunities = filteredOpportunities.slice(0, 3);
+  const isFiltered =
+    search.trim() !== "" ||
+    activeCategory !== "all" ||
+    activeSubcategory !== "all";
+
+  const latestOpportunities =
+    showAll || isFiltered
+      ? filteredOpportunities
+      : filteredOpportunities.slice(0, 3);
 
   const countriesCount = new Set(
     opportunities
@@ -169,6 +178,7 @@ export default function HomePage() {
     setActiveCategory("all");
     setActiveSubcategory("all");
     setSearch("");
+    setShowAll(true);
   }
 
   function closeMenu() {
@@ -505,25 +515,6 @@ export default function HomePage() {
                 );
               })}
             </div>
-
-            {filteredOpportunities.length > 3 && (
-              <div className="more-opportunities">
-                <span>
-                  توجد {filteredOpportunities.length - 3} فرص أخرى ضمن نتائج التصفية.
-                </span>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    document
-                      .getElementById("categories")
-                      ?.scrollIntoView({ behavior: "smooth" })
-                  }
-                >
-                  تغيير التصفية
-                </button>
-              </div>
-            )}
           </>
         )}
       </section>
@@ -542,15 +533,13 @@ export default function HomePage() {
           </p>
 
           <div className="founder-signature">
-            <span>AAFЕR</span>
+            <span>AAFER</span>
             <small>فرص بلا حدود</small>
           </div>
         </div>
 
         <div className="founder-symbol">
-          <span>✦</span>
-          <strong>AAFЕR</strong>
-          <small>OPPORTUNITIES WITHOUT LIMITS</small>
+          <img src="/aafer-logo.png" alt="شعار عافر AAFER" />
         </div>
       </section>
 
