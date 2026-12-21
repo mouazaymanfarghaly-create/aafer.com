@@ -10,11 +10,11 @@ export default function Page() {
 
       <section className="x-page-hero">
         <h1>الشراكات والتعاونات</h1>
-        <p>سنضيف وسائل التواصل هنا قريبًا.</p>
+        <p>لطلب شراكة أو تعاون، راسلنا من صفحة تواصل معنا.</p>
       </section>
 
       <div className="x-page-body">
-        <Link href="/" className="x-cta">العودة للرئيسية ←</Link>
+        <Link href="/contact" className="x-cta">تواصل معنا ←</Link>
       </div>
     </main>
   );

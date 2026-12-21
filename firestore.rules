@@ -6,9 +6,20 @@ service cloud.firestore {
     exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
     get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
   }
+  function text(field, max) {
+   return request.resource.data[field] is string &&
+    request.resource.data[field].size() > 0 &&
+    request.resource.data[field].size() <= max;
+  }
   match /admins/{uid} {
    allow read: if request.auth != null && request.auth.uid == uid;
    allow write: if false;
+  }
+  match /messages/{id} {
+   allow create: if request.resource.data.keys().hasOnly(['name','phone','email','message','createdAt'])
+    && text('name', 100) && text('phone', 25) && text('email', 150) && text('message', 3000)
+    && request.resource.data.createdAt == request.time;
+   allow read, delete: if admin();
   }
   match /opportunities/{id} {
    allow read: if resource.data.status == 'published' || admin();

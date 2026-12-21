@@ -20,6 +20,7 @@ import {
 } from "firebase/firestore";
 
 import { auth, db } from "../../lib/firebase";
+import Messages from "./Messages";
 
 const CATEGORIES = [
   { value: "scholarship", label: "منح دراسية" },
@@ -624,6 +625,8 @@ export default function AdminPage() {
           </div>
         )}
       </section>
+
+      <Messages />
 
       <footer className="admin-footer">
         AAFER — إدارة الفرص وصناعة المستقبل

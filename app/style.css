@@ -1743,3 +1743,11 @@ a {
   .x-card-text strong { font-size: 14px; }
 }
 .aafer-home .footer-brand img { filter: none; }
+
+.x-form { display: flex; flex-direction: column; gap: 16px; background: white; border: 1px solid #e5eaf0; border-radius: 16px; padding: 24px; }
+.x-form label { display: flex; flex-direction: column; gap: 6px; font-weight: 700; color: #092b48; }
+.x-form input, .x-form textarea { font: inherit; font-weight: 400; width: 100%; padding: 12px; border: 1px solid #dce6e0; border-radius: 10px; }
+.x-form textarea { resize: vertical; }
+.x-form button { border: 0; font: inherit; font-weight: 700; cursor: pointer; }
+.x-form button:disabled { opacity: .6; cursor: wait; }
+.x-form p { margin: 0; text-align: center; font-weight: 700; }
