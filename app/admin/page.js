@@ -32,9 +32,33 @@ const CATEGORIES = [
   { value: "forum", label: "منتديات" },
 ];
 
+const SUBCATEGORIES = [
+  "برمجة",
+  "تصميم",
+  "ذكاء اصطناعي وبيانات",
+  "أمن وشبكات",
+  "أعمال واقتصاد",
+  "لغات",
+  "علوم ورياضيات",
+  "علوم الحاسب",
+  "مهارات وتطوير ذاتي",
+  "هندسة",
+  "صحة",
+  "علوم إنسانية واجتماعية",
+  "علوم إسلامية",
+  "شهادة مجانية",
+  "بدون شهادة",
+  "الشهادة المدفوعة",
+  "مجاني بشروط",
+  "عربي",
+  "إنجليزي",
+  "تحقق من الشهادة",
+];
+
 const EMPTY_FORM = {
   title: "",
   category: "scholarship",
+  subcategory: "",
   description: "",
   country: "",
   deadline: "",
@@ -72,8 +96,7 @@ export default function AdminPage() {
       }
 
       try {
-        const adminRef = doc(db, "admins", currentUser.uid);
-        const adminSnap = await getDoc(adminRef);
+        const adminSnap = await getDoc(doc(db, "admins", currentUser.uid));
 
         if (adminSnap.exists() && adminSnap.data().active === true) {
           setAuthorized(true);
@@ -169,6 +192,7 @@ export default function AdminPage() {
         ...form,
         title: form.title.trim(),
         description: form.description.trim(),
+        subcategory: form.subcategory || "",
         updatedAt: serverTimestamp(),
         updatedBy: user.uid,
       };
@@ -208,6 +232,7 @@ export default function AdminPage() {
     setForm({
       title: item.title || "",
       category: item.category || "scholarship",
+      subcategory: item.subcategory || "",
       description: item.description || "",
       country: item.country || "",
       deadline: item.deadline || "",
@@ -269,6 +294,7 @@ export default function AdminPage() {
       <main className="admin-loading" dir="rtl">
         <div className="loader"></div>
         <p>جاري التحقق من صلاحيات الدخول...</p>
+        <AdminStyles />
       </main>
     );
   }
@@ -278,9 +304,7 @@ export default function AdminPage() {
       <main className="admin-login" dir="rtl">
         <div className="login-card">
           <div className="admin-logo">AAF<span>ER</span></div>
-
           <div className="login-icon">✦</div>
-
           <h1>لوحة الإدارة</h1>
           <p>تسجيل الدخول للمسؤولين المعتمدين فقط</p>
 
@@ -348,20 +372,17 @@ export default function AdminPage() {
           <span>إجمالي الفرص</span>
           <strong>{opportunities.length}</strong>
         </div>
-
         <div className="stat-card">
           <span>الفرص المنشورة</span>
           <strong>{publishedCount}</strong>
         </div>
-
         <div className="stat-card">
           <span>المسودات</span>
           <strong>{draftCount}</strong>
         </div>
-
         <div className="stat-card">
-          <span>التصنيفات</span>
-          <strong>{CATEGORIES.length}</strong>
+          <span>التصنيفات الفرعية</span>
+          <strong>{SUBCATEGORIES.length}</strong>
         </div>
       </section>
 
@@ -396,11 +417,12 @@ export default function AdminPage() {
             </div>
 
             <div className="field">
-              <label>التصنيف *</label>
+              <label>القسم الأساسي *</label>
               <select
                 name="category"
                 value={form.category}
                 onChange={handleChange}
+                required
               >
                 {CATEGORIES.map((category) => (
                   <option key={category.value} value={category.value}>
@@ -408,6 +430,25 @@ export default function AdminPage() {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="field">
+              <label>التصنيف الفرعي</label>
+              <select
+                name="subcategory"
+                value={form.subcategory}
+                onChange={handleChange}
+              >
+                <option value="">بدون تصنيف فرعي</option>
+                {SUBCATEGORIES.map((subcategory) => (
+                  <option key={subcategory} value={subcategory}>
+                    {subcategory}
+                  </option>
+                ))}
+              </select>
+              <small className="field-hint">
+                اختر التصنيف الأقرب لمحتوى الفرصة.
+              </small>
             </div>
 
             <div className="field">
@@ -529,6 +570,12 @@ export default function AdminPage() {
                         {category?.label || item.category}
                       </span>
 
+                      {item.subcategory && (
+                        <span className="subcategory-tag">
+                          {item.subcategory}
+                        </span>
+                      )}
+
                       <span
                         className={
                           item.status === "published"
@@ -589,25 +636,15 @@ export default function AdminPage() {
 function AdminStyles() {
   return (
     <style jsx global>{`
-      * {
-        box-sizing: border-box;
-      }
-
+      * { box-sizing: border-box; }
       body {
         margin: 0;
         background: #f5f7f5;
         color: #172d36;
         font-family: Arial, Tahoma, sans-serif;
       }
-
-      button, input, textarea, select {
-        font: inherit;
-      }
-
-      button {
-        cursor: pointer;
-      }
-
+      button, input, textarea, select { font: inherit; }
+      button { cursor: pointer; }
       .admin-loading, .admin-login {
         min-height: 100vh;
         display: flex;
@@ -615,455 +652,130 @@ function AdminStyles() {
         justify-content: center;
         padding: 24px;
       }
-
-      .admin-loading {
-        flex-direction: column;
-        gap: 14px;
-        color: #52666b;
-      }
-
+      .admin-loading { flex-direction: column; gap: 14px; color: #52666b; }
       .loader {
-        width: 38px;
-        height: 38px;
+        width: 38px; height: 38px;
         border: 4px solid #dce5df;
         border-top-color: #1e654f;
         border-radius: 50%;
-        animation: spin 0.8s linear infinite;
+        animation: spin .8s linear infinite;
       }
-
-      @keyframes spin {
-        to { transform: rotate(360deg); }
-      }
-
+      @keyframes spin { to { transform: rotate(360deg); } }
       .login-card {
-        width: 100%;
-        max-width: 440px;
-        background: white;
-        padding: 42px;
+        width: 100%; max-width: 440px;
+        background: white; padding: 42px;
         border-radius: 20px;
         box-shadow: 0 12px 45px #183b3010;
         border: 1px solid #e5ebe7;
       }
-
       .admin-logo {
-        color: #17394a;
-        font-size: 30px;
-        font-weight: 900;
-        letter-spacing: 2px;
+        color: #17394a; font-size: 30px;
+        font-weight: 900; letter-spacing: 2px;
       }
-
-      .admin-logo span {
-        color: #267253;
-      }
-
-      .login-icon {
-        margin-top: 28px;
-        color: #267253;
-        font-size: 30px;
-      }
-
-      .login-card h1 {
-        margin: 10px 0;
-        font-size: 27px;
-      }
-
-      .login-card > p, .admin-welcome p {
-        color: #718087;
-        line-height: 1.8;
-      }
-
-      .login-card form {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        margin-top: 28px;
-      }
-
-      .login-card label, .field label {
-        font-size: 14px;
-        font-weight: 700;
-        margin-bottom: 5px;
-      }
-
+      .admin-logo span { color: #267253; }
+      .login-icon { margin-top: 28px; color: #267253; font-size: 30px; }
+      .login-card h1 { margin: 10px 0; font-size: 27px; }
+      .login-card > p, .admin-welcome p { color: #718087; line-height: 1.8; }
+      .login-card form { display: flex; flex-direction: column; gap: 12px; margin-top: 28px; }
+      .login-card label, .field label { font-size: 14px; font-weight: 700; margin-bottom: 5px; }
       .login-card input, .field input, .field textarea, .field select {
-        width: 100%;
-        border: 1px solid #dce5df;
-        background: #fbfcfb;
-        padding: 13px 14px;
-        border-radius: 9px;
-        outline: none;
-        color: #172d36;
+        width: 100%; border: 1px solid #dce5df;
+        background: #fbfcfb; padding: 13px 14px;
+        border-radius: 9px; outline: none; color: #172d36;
       }
-
       .login-card input:focus, .field input:focus,
       .field textarea:focus, .field select:focus {
-        border-color: #267253;
-        box-shadow: 0 0 0 3px #26725315;
+        border-color: #267253; box-shadow: 0 0 0 3px #26725315;
       }
-
       .primary-btn {
-        border: 0;
-        border-radius: 9px;
-        padding: 14px 22px;
-        background: #1d624b;
-        color: white;
-        font-weight: 700;
-        transition: 0.2s;
+        border: 0; border-radius: 9px; padding: 14px 22px;
+        background: #1d624b; color: white; font-weight: 700;
+        transition: .2s;
       }
-
-      .primary-btn:hover {
-        background: #164c3a;
-      }
-
-      .primary-btn:disabled {
-        opacity: 0.6;
-        cursor: wait;
-      }
-
-      .login-card .primary-btn {
-        margin-top: 10px;
-      }
-
+      .primary-btn:hover { background: #164c3a; }
+      .primary-btn:disabled { opacity: .6; cursor: wait; }
+      .login-card .primary-btn { margin-top: 10px; }
       .back-home {
-        display: block;
-        text-align: center;
-        margin-top: 24px;
-        color: #60736c;
-        text-decoration: none;
-        font-size: 14px;
+        display: block; text-align: center; margin-top: 24px;
+        color: #60736c; text-decoration: none; font-size: 14px;
       }
-
-      .admin-dashboard {
-        max-width: 1250px;
-        margin: auto;
-        padding: 28px 24px 45px;
-      }
-
+      .admin-dashboard { max-width: 1250px; margin: auto; padding: 28px 24px 45px; }
       .admin-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 20px;
-        padding-bottom: 22px;
-        border-bottom: 1px solid #e1e8e3;
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 20px; padding-bottom: 22px; border-bottom: 1px solid #e1e8e3;
       }
-
-      .admin-header p {
-        margin: 5px 0 0;
-        color: #718087;
-        font-size: 13px;
-      }
-
-      .header-actions {
-        display: flex;
-        gap: 10px;
-        flex-wrap: wrap;
-      }
-
+      .admin-header p { margin: 5px 0 0; color: #718087; font-size: 13px; }
+      .header-actions { display: flex; gap: 10px; flex-wrap: wrap; }
       .outline-btn, .logout-btn, .edit-btn, .delete-btn {
-        border: 1px solid #dce5df;
-        background: white;
-        color: #24433a;
-        padding: 10px 16px;
-        border-radius: 8px;
-        text-decoration: none;
-        font-size: 13px;
-        font-weight: 700;
+        border: 1px solid #dce5df; background: white; color: #24433a;
+        padding: 10px 16px; border-radius: 8px;
+        text-decoration: none; font-size: 13px; font-weight: 700;
       }
-
-      .logout-btn, .delete-btn {
-        color: #a43c3c;
-        border-color: #f0dada;
-      }
-
+      .logout-btn, .delete-btn { color: #a43c3c; border-color: #f0dada; }
       .admin-welcome {
-        margin: 30px 0;
-        padding: 30px;
-        border-radius: 16px;
-        background: #17394a;
-        color: white;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
+        margin: 30px 0; padding: 30px; border-radius: 16px;
+        background: #17394a; color: white;
+        display: flex; align-items: center; justify-content: space-between;
         overflow: hidden;
       }
-
-      .admin-welcome h1 {
-        margin: 10px 0;
-        font-size: clamp(23px, 4vw, 34px);
-      }
-
-      .admin-welcome p {
-        color: #d0dedb;
-        margin-bottom: 0;
-      }
-
-      .eyebrow {
-        color: #78ae91;
-        font-size: 11px;
-        font-weight: 800;
-        letter-spacing: 1.5px;
-      }
-
-      .welcome-symbol {
-        font-size: 85px;
-        color: #83b99b;
-        opacity: 0.7;
-      }
-
-      .stats-grid {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 15px;
-        margin-bottom: 30px;
-      }
-
-      .stat-card {
-        background: white;
-        border: 1px solid #e5ebe7;
-        border-radius: 13px;
-        padding: 22px;
-      }
-
-      .stat-card span {
-        display: block;
-        color: #718087;
-        font-size: 13px;
-      }
-
-      .stat-card strong {
-        display: block;
-        color: #1d624b;
-        font-size: 30px;
-        margin-top: 10px;
-      }
-
-      .admin-section {
-        background: white;
-        border: 1px solid #e5ebe7;
-        border-radius: 15px;
-        padding: 27px;
-        margin-top: 22px;
-      }
-
-      .section-heading {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 15px;
-        margin-bottom: 25px;
-      }
-
-      .section-heading h2 {
-        font-size: 23px;
-        margin: 8px 0;
-      }
-
-      .section-heading p {
-        color: #718087;
-        margin: 0;
-        font-size: 13px;
-      }
-
-      .form-grid {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 19px;
-      }
-
-      .field {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-
-      .field.full {
-        grid-column: 1 / -1;
-      }
-
-      .field textarea {
-        resize: vertical;
-        line-height: 1.8;
-      }
-
-      .save-btn {
-        margin-top: 22px;
-        min-width: 180px;
-      }
-
-      .opportunities-list {
-        display: flex;
-        flex-direction: column;
-        gap: 13px;
-      }
-
+      .admin-welcome h1 { margin: 10px 0; font-size: clamp(23px, 4vw, 34px); }
+      .admin-welcome p { color: #d0dedb; margin-bottom: 0; }
+      .eyebrow { color: #78ae91; font-size: 11px; font-weight: 800; letter-spacing: 1.5px; }
+      .welcome-symbol { font-size: 85px; color: #83b99b; opacity: .7; }
+      .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 30px; }
+      .stat-card { background: white; border: 1px solid #e5ebe7; border-radius: 13px; padding: 22px; }
+      .stat-card span { display: block; color: #718087; font-size: 13px; }
+      .stat-card strong { display: block; color: #1d624b; font-size: 30px; margin-top: 10px; }
+      .admin-section { background: white; border: 1px solid #e5ebe7; border-radius: 15px; padding: 27px; margin-top: 22px; }
+      .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 25px; }
+      .section-heading h2 { font-size: 23px; margin: 8px 0; }
+      .section-heading p { color: #718087; margin: 0; font-size: 13px; }
+      .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 19px; }
+      .field { display: flex; flex-direction: column; gap: 8px; }
+      .field.full { grid-column: 1 / -1; }
+      .field textarea { resize: vertical; line-height: 1.8; }
+      .field-hint { color: #718087; font-size: 12px; }
+      .save-btn { margin-top: 22px; min-width: 180px; }
+      .opportunities-list { display: flex; flex-direction: column; gap: 13px; }
       .opportunity-item {
-        border: 1px solid #e6ece8;
-        border-radius: 12px;
-        padding: 20px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 20px;
+        border: 1px solid #e6ece8; border-radius: 12px; padding: 20px;
+        display: flex; justify-content: space-between; align-items: center; gap: 20px;
       }
-
-      .opportunity-info {
-        min-width: 0;
+      .opportunity-info { min-width: 0; }
+      .item-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .category-tag, .subcategory-tag, .status {
+        padding: 5px 10px; border-radius: 20px; font-size: 11px; font-weight: 700;
       }
-
-      .item-meta {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-        flex-wrap: wrap;
-      }
-
-      .category-tag, .status {
-        padding: 5px 10px;
-        border-radius: 20px;
-        font-size: 11px;
-        font-weight: 700;
-      }
-
-      .category-tag {
-        background: #edf4ef;
-        color: #28634c;
-      }
-
-      .status.published {
-        background: #e8f4ec;
-        color: #26734d;
-      }
-
-      .status.draft {
-        background: #f4f0e5;
-        color: #94702b;
-      }
-
-      .opportunity-item h3 {
-        margin: 12px 0 7px;
-        font-size: 18px;
-      }
-
-      .opportunity-item p {
-        color: #718087;
-        font-size: 13px;
-        line-height: 1.8;
-        margin: 0;
-      }
-
-      .item-details {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 14px;
-        margin-top: 12px;
-        color: #63756e;
-        font-size: 12px;
-      }
-
-      .item-actions {
-        display: flex;
-        gap: 8px;
-        flex-shrink: 0;
-      }
-
-      .edit-btn {
-        color: #1d624b;
-        border-color: #d4e7dc;
-      }
-
-      .empty-state {
-        text-align: center;
-        padding: 35px;
-        color: #718087;
-        background: #fafcfb;
-        border-radius: 10px;
-      }
-
-      .admin-alert {
-        padding: 13px 16px;
-        border-radius: 9px;
-        margin: 15px 0;
-        font-size: 13px;
-        line-height: 1.7;
-      }
-
-      .admin-alert.error {
-        background: #fff0ef;
-        color: #a43c3c;
-        border: 1px solid #f2d4d1;
-      }
-
-      .admin-alert.success {
-        background: #edf7ef;
-        color: #276442;
-        border: 1px solid #d5e9da;
-      }
-
-      .admin-footer {
-        text-align: center;
-        color: #84928c;
-        padding: 35px 0 0;
-        font-size: 12px;
-      }
-
+      .category-tag { background: #edf4ef; color: #28634c; }
+      .subcategory-tag { background: #edf2f8; color: #244f72; }
+      .status.published { background: #e8f4ec; color: #26734d; }
+      .status.draft { background: #f4f0e5; color: #94702b; }
+      .opportunity-item h3 { margin: 12px 0 7px; font-size: 18px; }
+      .opportunity-item p { color: #718087; font-size: 13px; line-height: 1.8; margin: 0; }
+      .item-details { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; color: #63756e; font-size: 12px; }
+      .item-actions { display: flex; gap: 8px; flex-shrink: 0; }
+      .edit-btn { color: #1d624b; border-color: #d4e7dc; }
+      .empty-state { text-align: center; padding: 35px; color: #718087; background: #fafcfb; border-radius: 10px; }
+      .admin-alert { padding: 13px 16px; border-radius: 9px; margin: 15px 0; font-size: 13px; line-height: 1.7; }
+      .admin-alert.error { background: #fff0ef; color: #a43c3c; border: 1px solid #f2d4d1; }
+      .admin-alert.success { background: #edf7ef; color: #276442; border: 1px solid #d5e9da; }
+      .admin-footer { text-align: center; color: #84928c; padding: 35px 0 0; font-size: 12px; }
       @media (max-width: 750px) {
-        .stats-grid {
-          grid-template-columns: repeat(2, 1fr);
-        }
-
-        .admin-welcome {
-          padding: 23px;
-        }
-
-        .welcome-symbol {
-          font-size: 55px;
-        }
-
-        .opportunity-item {
-          align-items: flex-start;
-          flex-direction: column;
-        }
-
-        .item-actions {
-          width: 100%;
-        }
-
-        .item-actions button {
-          flex: 1;
-        }
+        .stats-grid { grid-template-columns: repeat(2, 1fr); }
+        .admin-welcome { padding: 23px; }
+        .welcome-symbol { font-size: 55px; }
+        .opportunity-item { align-items: flex-start; flex-direction: column; }
+        .item-actions { width: 100%; }
+        .item-actions button { flex: 1; }
       }
-
       @media (max-width: 520px) {
-        .admin-dashboard {
-          padding: 18px 13px 35px;
-        }
-
-        .admin-header {
-          align-items: flex-start;
-          flex-direction: column;
-        }
-
-        .admin-section {
-          padding: 18px 14px;
-        }
-
-        .form-grid {
-          grid-template-columns: 1fr;
-        }
-
-        .field.full {
-          grid-column: auto;
-        }
-
-        .section-heading {
-          align-items: flex-start;
-          flex-direction: column;
-        }
-
-        .login-card {
-          padding: 28px 22px;
-        }
+        .admin-dashboard { padding: 18px 13px 35px; }
+        .admin-header { align-items: flex-start; flex-direction: column; }
+        .admin-section { padding: 18px 14px; }
+        .form-grid { grid-template-columns: 1fr; }
+        .field.full { grid-column: auto; }
+        .section-heading { align-items: flex-start; flex-direction: column; }
+        .login-card { padding: 28px 22px; }
       }
     `}</style>
   );
