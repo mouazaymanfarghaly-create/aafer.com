@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import {doc,getDoc} from "firebase/firestore";
-import {db} from "../../../lib/firebase";
+import {db} from from "../lib/firebase";
 import {useParams} from "next/navigation";
 export default function Detail(){const {id}=useParams();const [x,X]=useState(null),[done,D]=useState(false);
 useEffect(()=>{getDoc(doc(db,"opportunities",id)).then(s=>{if(s.exists()&&s.data().status==="published")X(s.data())}).catch(()=>{}).finally(()=>D(true))},[id]);
