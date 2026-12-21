@@ -9,17 +9,29 @@ import {
   query,
   where,
 } from "firebase/firestore";
+import {
+  CodeXml,
+  GraduationCap,
+  Handshake,
+  Laptop,
+  Lightbulb,
+  MessagesSquare,
+  Search,
+  Trophy,
+  Users,
+} from "lucide-react";
+import SiteHeader from "../components/SiteHeader";
 import { db } from "../lib/firebase";
 
 const categories = [
-  { id: "scholarship", title: "المنح الدراسية", subtitle: "حقق حلمك بالدراسة", icon: "🏛️" },
-  { id: "course", title: "الكورسات", subtitle: "تعلم وطوّر مهاراتك", icon: "💻" },
-  { id: "volunteering", title: "التطوع", subtitle: "كن جزءًا من التغيير", icon: "🤝" },
-  { id: "competition", title: "المسابقات", subtitle: "نافس وحقق إنجازات", icon: "🏆" },
-  { id: "hackathon", title: "الهاكاثونات", subtitle: "ابتكر واصنع الحلول", icon: "🚀" },
-  { id: "initiative", title: "المبادرات", subtitle: "أطلق أفكارك", icon: "💡" },
-  { id: "conference", title: "المؤتمرات", subtitle: "شارك وتعلّم", icon: "👥" },
-  { id: "forum", title: "المنتديات", subtitle: "تواصل وتبادل الخبرات", icon: "🌐" },
+  { id: "scholarship", title: "المنح الدراسية", Icon: GraduationCap },
+  { id: "course", title: "الكورسات", Icon: Laptop },
+  { id: "volunteering", title: "التطوع", Icon: Handshake },
+  { id: "competition", title: "المسابقات", Icon: Trophy },
+  { id: "initiative", title: "المبادرات", Icon: Lightbulb },
+  { id: "conference", title: "المؤتمرات", Icon: Users },
+  { id: "hackathon", title: "الهاكاثونات", Icon: CodeXml },
+  { id: "forum", title: "المنتديات", Icon: MessagesSquare },
 ];
 
 const subcategories = [
@@ -79,7 +91,6 @@ export default function HomePage() {
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("all");
   const [activeSubcategory, setActiveSubcategory] = useState("all");
-  const [menuOpen, setMenuOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
@@ -168,11 +179,11 @@ export default function HomePage() {
       ? filteredOpportunities
       : filteredOpportunities.slice(0, 3);
 
-  const countriesCount = new Set(
-    opportunities
-      .map((item) => item.country?.trim())
-      .filter(Boolean)
-  ).size;
+  function scrollToLatest() {
+    document
+      .getElementById("latest")
+      ?.scrollIntoView({ behavior: "smooth" });
+  }
 
   function resetFilters() {
     setActiveCategory("all");
@@ -181,152 +192,130 @@ export default function HomePage() {
     setShowAll(true);
   }
 
-  function closeMenu() {
-    setMenuOpen(false);
-  }
 
   return (
     <main className="aafer-home" dir="rtl">
 
-      {/* HEADER */}
-      <header className="site-header">
-        <div className="header-inner">
-
-          <Link
-            href="/"
-            className="brand"
-            aria-label="عافر - الرئيسية"
-            onClick={closeMenu}
-          >
-            <img src="/aafer-logo-reference.webp" alt="عافر AAFER" />
-          </Link>
-
-          <button
-            className="mobile-menu-button"
-            type="button"
-            onClick={() => setMenuOpen(!menuOpen)}
-            aria-label="فتح القائمة"
-            aria-expanded={menuOpen}
-          >
-            {menuOpen ? "✕" : "☰"}
-          </button>
-
-          <nav className={`main-nav ${menuOpen ? "nav-open" : ""}`}>
-            <Link className="active" href="/" onClick={closeMenu}>
-              الرئيسية
-            </Link>
-
-            <a href="#categories" onClick={closeMenu}>
-              الفرص
-            </a>
-
-            <Link href="/contact" onClick={closeMenu}>
-              تواصل معنا
-            </Link>
-
-            <Link href="/partnerships" onClick={closeMenu}>
-              الشراكات والتعاونات
-            </Link>
-
-            <Link href="/about" onClick={closeMenu}>
-              عن الموقع
-            </Link>
-          </nav>
-
-          <div className="header-actions">
-            <button
-              className="language-button"
-              type="button"
-              aria-label="اللغة الإنجليزية"
-              onClick={() => alert("النسخة الإنجليزية قيد التجهيز")}
-            >
-              EN <span>◎</span>
-            </button>
-          </div>
-
-        </div>
-      </header>
+      <SiteHeader />
 
       {/* HERO */}
-      <section className="hero-section" id="home">
-        <div className="hero-background">
-          <img
-            src="/aafer-hero-books-globe.webp"
-            alt="كتب وقبعة تخرج وكرة أرضية"
-          />
-        </div>
+      <section className="x-hero" id="home">
+        <img className="x-hero-art" src="/aafer-hero-books-globe.webp" alt="" />
 
-        <div className="hero-content">
-          <div className="hero-copy">
-            <p className="hero-kicker">منصة الفرص العالمية</p>
+        <div className="x-hero-copy">
+          <p className="x-kicker">منصة الفرص العالمية</p>
 
-            <h1>عافر</h1>
+          <h1>
+            <img src="/aafer-logo-clear.png" alt="عافر AAFER" />
+          </h1>
 
-            <h2>فرصتك إلى العالم</h2>
+          <h2>فرصتك إلى العالم</h2>
 
-            <p className="hero-description">
-              منح دراسية • كورسات • تطوع • مسابقات • مؤتمرات والمزيد...
-            </p>
-
-            <form
-              className="hero-search"
-              onSubmit={(event) => {
-                event.preventDefault();
-
-                document
-                  .getElementById("latest")
-                  ?.scrollIntoView({ behavior: "smooth" });
-              }}
-            >
-              <button type="submit" aria-label="ابحث">
-                <span>⌕</span>
-              </button>
-
-              <input
-                type="search"
-                placeholder="ابحث عن فرصة..."
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </form>
-          </div>
+          <form
+            className="x-search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              scrollToLatest();
+            }}
+          >
+            <button type="submit" aria-label="ابحث">
+              <Search size={22} />
+            </button>
+            <input
+              type="search"
+              placeholder="ابحث عن منحة أو كورس أو فرصة..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </form>
         </div>
       </section>
 
-      {/* MAIN CATEGORIES */}
-      <section className="category-section" id="categories">
-        <div className="section-heading">
-          <div>
-            <h2>اكتشف الفرص</h2>
-            <span className="heading-underline" />
-            <p>اختر المجال الذي تبحث فيه عن فرصتك القادمة.</p>
+      {/* FOUNDER */}
+      <section className="founder-section">
+        <div className="founder-content">
+          <span className="founder-kicker">مؤسس منصة عافر</span>
+
+          <h2>Mouaz Ayman Abdrabbo Farghaly</h2>
+
+          <p>
+            تأسست عافر لتكون مساحة تجمع الفرص التعليمية والتطوعية
+            والتنافسية، وتساعد الشباب على اكتشاف إمكاناتهم والوصول
+            إلى فرص حقيقية تفتح لهم آفاقًا جديدة.
+          </p>
+
+          <div className="founder-signature">
+            <span>AAFER</span>
+            <small>فرص بلا حدود</small>
           </div>
         </div>
 
-        <div className="category-grid">
-          {categories.map((category) => (
+        <div className="founder-symbol">
+          <img src="/aafer-logo.png" alt="شعار عافر AAFER" />
+        </div>
+      </section>
+
+      {/* CATEGORIES */}
+      <section className="x-categories" id="categories">
+        <div className="x-total">
+          <div>
+            <small>إجمالي الفرص</small>
+            <strong>{loading || error ? "—" : opportunities.length.toLocaleString("en-US")}</strong>
+          </div>
+        </div>
+
+        <div className="x-grid">
+          {categories.map(({ id, title, Icon }) => (
             <button
               type="button"
-              key={category.id}
-              className={`category-card ${
-                activeCategory === category.id ? "selected" : ""
-              }`}
+              key={id}
+              className={`x-card ${activeCategory === id ? "selected" : ""}`}
+              aria-pressed={activeCategory === id}
               onClick={() => {
-                setActiveCategory(
-                  activeCategory === category.id ? "all" : category.id
-                );
+                setActiveCategory(activeCategory === id ? "all" : id);
                 setActiveSubcategory("all");
+                scrollToLatest();
               }}
             >
-              <span className="category-icon">{category.icon}</span>
-
-              <strong>{category.title}</strong>
-
-              <small>{category.subtitle}</small>
-
-              <span className="category-arrow">←</span>
+              <span className="x-card-icon">
+                <Icon size={28} />
+              </span>
+              <span className="x-card-text">
+                <strong>{title}</strong>
+                <small>
+                  {loading || error
+                    ? "—"
+                    : opportunities
+                        .filter((item) => (item.category || item.type) === id)
+                        .length.toLocaleString("en-US")}
+                </small>
+              </span>
             </button>
           ))}
+        </div>
+      </section>
+
+      {/* LATEST OPPORTUNITIES */}
+      <section className="latest-section" id="latest">
+        <div className="section-heading">
+          <div>
+            <h2>
+              {activeCategory === "all" &&
+              activeSubcategory === "all"
+                ? "أحدث الفرص"
+                : "الفرص المتاحة"}
+            </h2>
+
+            <span className="heading-underline" />
+          </div>
+
+          <button
+            type="button"
+            className="show-all"
+            onClick={resetFilters}
+          >
+            عرض الكل ←
+          </button>
         </div>
 
         <div className="subcategory-area">
@@ -386,67 +375,6 @@ export default function HomePage() {
               );
             })}
           </div>
-        </div>
-      </section>
-
-      {/* REAL STATISTICS */}
-      <section className="stats-strip">
-        <div className="stat-item">
-          <span className="stat-icon">▣</span>
-
-          <div>
-            <strong>
-              {opportunities.length.toLocaleString("en-US")}
-            </strong>
-            <small>إجمالي الفرص المنشورة</small>
-          </div>
-        </div>
-
-        <div className="stat-item">
-          <span className="stat-icon">🌍</span>
-
-          <div>
-            <strong>{countriesCount.toLocaleString("en-US")}</strong>
-            <small>دولة ونطاق متاح</small>
-          </div>
-        </div>
-
-        <div className="stat-item">
-          <span className="stat-icon">✦</span>
-
-          <div>
-            <strong>{categories.length}</strong>
-            <small>أقسام رئيسية</small>
-          </div>
-        </div>
-
-        <div className="stats-message">
-          معًا نبني مستقبلًا أفضل
-          <span />
-        </div>
-      </section>
-
-      {/* LATEST OPPORTUNITIES */}
-      <section className="latest-section" id="latest">
-        <div className="section-heading">
-          <div>
-            <h2>
-              {activeCategory === "all" &&
-              activeSubcategory === "all"
-                ? "أحدث الفرص"
-                : "الفرص المتاحة"}
-            </h2>
-
-            <span className="heading-underline" />
-          </div>
-
-          <button
-            type="button"
-            className="show-all"
-            onClick={resetFilters}
-          >
-            عرض الكل ←
-          </button>
         </div>
 
         {loading ? (
@@ -519,77 +447,10 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* FOUNDER */}
-      <section className="founder-section">
-        <div className="founder-content">
-          <span className="founder-kicker">مؤسس منصة عافر</span>
-
-          <h2>Mouaz Ayman Abdrabbo Farghaly</h2>
-
-          <p>
-            تأسست عافر لتكون مساحة تجمع الفرص التعليمية والتطوعية
-            والتنافسية، وتساعد الشباب على اكتشاف إمكاناتهم والوصول
-            إلى فرص حقيقية تفتح لهم آفاقًا جديدة.
-          </p>
-
-          <div className="founder-signature">
-            <span>AAFER</span>
-            <small>فرص بلا حدود</small>
-          </div>
-        </div>
-
-        <div className="founder-symbol">
-          <img src="/aafer-logo.png" alt="شعار عافر AAFER" />
-        </div>
-      </section>
-
-      {/* ABOUT */}
-      <section className="about-preview" id="about">
-        <div>
-          <span className="eyebrow">ABOUT AAFER</span>
-
-          <h2>كل فرصة قد تكون بداية حكاية جديدة.</h2>
-
-          <p>
-            عافر منصة تهدف إلى تسهيل الوصول إلى الفرص التعليمية
-            والمهنية والتطوعية، من خلال جمعها وتصنيفها في مكان واحد
-            لتكون أقرب إلى كل من يبحث عن التطور والتعلم والإنجاز.
-          </p>
-
-          <Link href="/about" className="about-button">
-            اكتشف عافر ←
-          </Link>
-        </div>
-
-        <div className="about-preview-symbol">AAF<span>ER</span></div>
-      </section>
-
-      {/* NEWSLETTER */}
-      <section className="newsletter-section" id="blog">
-        <div className="newsletter-icon">➤</div>
-
-        <div className="newsletter-copy">
-          <h2>ابقَ على اطلاع بأحدث الفرص</h2>
-
-          <p>
-            تابع عافر باستمرار حتى لا تفوتك الفرص الجديدة.
-          </p>
-        </div>
-
-        <div className="newsletter-form">
-          <Link href="/contact">
-            تواصل معنا
-          </Link>
-        </div>
-      </section>
-
       {/* FOOTER */}
       <footer className="site-footer">
         <div className="footer-brand">
-          <img
-            src="/aafer-logo-reference.webp"
-            alt="عافر AAFER"
-          />
+          <img src="/aafer-logo-light.png" alt="عافر AAFER" />
 
           <p>فرص بلا حدود</p>
         </div>
