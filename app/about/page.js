@@ -1,7 +1,7 @@
 import Link from "next/link";
 import SiteHeader from "../../components/SiteHeader";
 
-export const metadata = { title: "عن المنصة | عافر AAFER" };
+export const metadata = { title: "عن المنصة", alternates: { canonical: "/about" } };
 
 export default function About() {
   return (

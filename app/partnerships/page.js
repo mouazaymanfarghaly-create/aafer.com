@@ -1,7 +1,7 @@
 import Link from "next/link";
 import SiteHeader from "../../components/SiteHeader";
 
-export const metadata = { title: "الشراكات والتعاونات | عافر AAFER" };
+export const metadata = { title: "الشراكات والتعاونات", alternates: { canonical: "/partnerships" } };
 
 export default function Page() {
   return (

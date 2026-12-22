@@ -1,85 +1,75 @@
-"use client";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import SiteHeader from "../../../components/SiteHeader";
+import { getOpportunity } from "../../../lib/firestoreRest";
 
-import { useEffect, useState } from "react";
-import { doc, getDoc } from "firebase/firestore";
-import { db } from "../../../lib/firebase";
-import { useParams } from "next/navigation";
+export const revalidate = 86400;
 
-export default function Detail() {
-  const params = useParams();
-  const id = params?.id;
+function summary(text) {
+  const clean = String(text || "")
+    .replace(/^[-•\s]+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
-  const [x, X] = useState(null);
-  const [done, D] = useState(false);
+  return clean.length > 155 ? clean.slice(0, 152) + "..." : clean;
+}
 
-  useEffect(() => {
-    if (!id) {
-      D(true);
-      return;
-    }
+export async function generateMetadata({ params }) {
+  const { id } = await params;
+  const item = await getOpportunity(id);
 
-    let active = true;
+  if (!item) return { title: "الفرصة غير متاحة", robots: { index: false } };
 
-    async function loadOpportunity() {
-      try {
-        const snapshot = await getDoc(
-          doc(db, "opportunities", id)
-        );
+  const image = item.imageUrl || item.image;
 
-        if (!active) return;
+  return {
+    title: item.title,
+    description: summary(item.description),
+    alternates: { canonical: `/opportunity/${id}` },
+    openGraph: {
+      type: "article",
+      title: item.title,
+      description: summary(item.description),
+      ...(image ? { images: [image] } : {}),
+    },
+  };
+}
 
-        if (
-          snapshot.exists() &&
-          snapshot.data().status === "published"
-        ) {
-          X(snapshot.data());
-        }
-      } catch (error) {
-        console.error("Opportunity loading error:", error);
-      } finally {
-        if (active) D(true);
-      }
-    }
+export default async function Detail({ params }) {
+  const { id } = await params;
+  const x = await getOpportunity(id);
 
-    loadOpportunity();
+  if (!x) notFound();
 
-    return () => {
-      active = false;
-    };
-  }, [id]);
+  const image = x.imageUrl || x.image;
+  const link = x.officialUrl || x.link || "";
 
   return (
     <main className="section">
-      <a href="/">← الرئيسية</a>
+      <SiteHeader />
 
-      {x ? (
-        <article className="detail">
-          {(x.imageUrl || x.image) && (
-            <img src={x.imageUrl || x.image} alt="" />
-          )}
+      <Link href="/">← الرئيسية</Link>
 
-          <h1>{x.title}</h1>
-          <p>{x.description}</p>
-          <p>الدولة: {x.country}</p>
-          <p>آخر موعد: {x.deadline}</p>
-          <p>التمويل: {x.funding}</p>
+      <article className="detail">
+        {image && <img src={image} alt={x.title} />}
 
-          {/^https?:\/\//i.test(x.officialUrl || x.link || "") && (
-            <a
-              className="action"
-              href={x.officialUrl || x.link}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              التقديم الرسمي
-            </a>
-          )}
-        </article>
-      ) : (
-        <p>
-          {done ? "الفرصة غير متاحة" : "جاري التحميل..."}
-        </p>
-      )}
+        <h1>{x.title}</h1>
+        <p style={{ whiteSpace: "pre-line" }}>{x.description}</p>
+        {x.country && <p>الدولة: {x.country}</p>}
+        {x.deadline && <p>آخر موعد: {x.deadline}</p>}
+        {x.funding && <p>التمويل: {x.funding}</p>}
+
+        {/^https?:\/\//i.test(link) && (
+          <a
+            className="action"
+            href={link}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            التقديم الرسمي
+          </a>
+        )}
+      </article>
     </main>
   );
 }
