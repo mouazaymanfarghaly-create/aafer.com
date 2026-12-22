@@ -27,6 +27,7 @@ import {
 
 import { auth, db } from "../../lib/firebase";
 import Messages from "./Messages";
+import ImportTool from "./ImportTool";
 import { makeSearchTerms } from "../../lib/search";
 
 const PAGE_SIZE = 30;
@@ -671,6 +672,8 @@ export default function AdminPage() {
           </button>
         </div>
       )}
+
+      <ImportTool onDone={() => loadOpportunities()} />
 
       <Messages />
 
