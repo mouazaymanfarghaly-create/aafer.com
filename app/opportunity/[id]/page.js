@@ -2,11 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import SiteHeader from "../../../components/SiteHeader";
 import { getOpportunity } from "../../../lib/firestoreRest";
+import { decodeEntities } from "../../../lib/text";
 
 export const revalidate = 86400;
 
 function summary(text) {
-  const clean = String(text || "")
+  const clean = decodeEntities(text)
     .replace(/^[-•\s]+/gm, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -23,12 +24,12 @@ export async function generateMetadata({ params }) {
   const image = item.imageUrl || item.image;
 
   return {
-    title: item.title,
+    title: decodeEntities(item.title),
     description: summary(item.description),
     alternates: { canonical: `/opportunity/${id}` },
     openGraph: {
       type: "article",
-      title: item.title,
+      title: decodeEntities(item.title),
       description: summary(item.description),
       ...(image ? { images: [image] } : {}),
     },
@@ -51,10 +52,10 @@ export default async function Detail({ params }) {
       <Link href="/">← الرئيسية</Link>
 
       <article className="detail">
-        {image && <img src={image} alt={x.title} />}
+        {image && <img src={image} alt={decodeEntities(x.title)} />}
 
-        <h1>{x.title}</h1>
-        <p style={{ whiteSpace: "pre-line" }}>{x.description}</p>
+        <h1>{decodeEntities(x.title)}</h1>
+        <p style={{ whiteSpace: "pre-line" }}>{decodeEntities(x.description)}</p>
         {x.country && <p>الدولة: {x.country}</p>}
         {x.deadline && <p>آخر موعد: {x.deadline}</p>}
         {x.funding && <p>التمويل: {x.funding}</p>}

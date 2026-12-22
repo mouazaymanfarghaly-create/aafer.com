@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import SiteHeader from "../components/SiteHeader";
 import { db } from "../lib/firebase";
+import { decodeEntities } from "../lib/text";
 import { matchesAll, searchKey, searchWords } from "../lib/search";
 
 const PAGE_SIZE = 12;
@@ -467,7 +468,7 @@ export default function HomePage() {
                     <div className="opportunity-image">
                       <img
                         src={image}
-                        alt={item.title || "صورة الفرصة"}
+                        alt={decodeEntities(item.title) || "صورة الفرصة"}
                       />
 
                       <span className="opportunity-badge">
@@ -482,7 +483,7 @@ export default function HomePage() {
                         </span>
                       )}
 
-                      <h3>{item.title || "فرصة جديدة"}</h3>
+                      <h3>{decodeEntities(item.title) || "فرصة جديدة"}</h3>
 
                       <p className="opportunity-country">
                         <span>⌖</span> {item.country || "متاح للجميع"}
