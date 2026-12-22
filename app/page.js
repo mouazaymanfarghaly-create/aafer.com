@@ -1,12 +1,16 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   collection,
+  getCountFromServer,
   getDocs,
+  limit,
+  orderBy,
   query,
+  startAfter,
   where,
 } from "firebase/firestore";
 import {
@@ -22,6 +26,9 @@ import {
 } from "lucide-react";
 import SiteHeader from "../components/SiteHeader";
 import { db } from "../lib/firebase";
+import { matchesAll, searchKey, searchWords } from "../lib/search";
+
+const PAGE_SIZE = 12;
 
 const categories = [
   { id: "scholarship", title: "المنح الدراسية", Icon: GraduationCap },
@@ -87,97 +94,146 @@ function formatDate(value) {
 export default function HomePage() {
   const [opportunities, setOpportunities] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
   const [activeCategory, setActiveCategory] = useState("all");
   const [activeSubcategory, setActiveSubcategory] = useState("all");
-  const [showAll, setShowAll] = useState(false);
+  const [counts, setCounts] = useState(null);
+
+  const cursor = useRef(null);
+  const requestId = useRef(0);
+  const orderedOk = useRef(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(search.trim()), 400);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     let active = true;
 
-    async function loadOpportunities() {
+    async function loadCounts() {
       try {
-        const opportunitiesQuery = query(
-          collection(db, "opportunities"),
-          where("status", "==", "published")
-        );
+        const base = collection(db, "opportunities");
+        const published = where("status", "==", "published");
 
-        const snapshot = await getDocs(opportunitiesQuery);
+        const [total, ...perCategory] = await Promise.all([
+          getCountFromServer(query(base, published)),
+          ...categories.map((category) =>
+            getCountFromServer(
+              query(base, published, where("category", "==", category.id))
+            )
+          ),
+        ]);
 
-        const items = snapshot.docs.map((document) => ({
-          id: document.id,
-          ...document.data(),
-        }));
+        if (!active) return;
 
-        items.sort((a, b) => {
-          const dateA = a.createdAt?.toDate?.()?.getTime?.() || 0;
-          const dateB = b.createdAt?.toDate?.()?.getTime?.() || 0;
-          return dateB - dateA;
+        const byCategory = {};
+        categories.forEach((category, index) => {
+          byCategory[category.id] = perCategory[index].data().count;
         });
 
-        if (active) setOpportunities(items);
+        setCounts({ total: total.data().count, byCategory });
       } catch (err) {
-        console.error("Homepage opportunities error:", err);
-
-        if (active) {
-          setError("تعذر تحميل الفرص حاليًا. حاول تحديث الصفحة.");
-        }
-      } finally {
-        if (active) setLoading(false);
+        console.error("Homepage counts error:", err);
       }
     }
 
-    loadOpportunities();
+    loadCounts();
 
     return () => {
       active = false;
     };
   }, []);
 
-  const filteredOpportunities = useMemo(() => {
-    const term = search.trim().toLowerCase();
+  function buildQuery(after, ordered, words) {
+    const constraints = [where("status", "==", "published")];
 
-    return opportunities.filter((item) => {
-      const category = item.category || item.type || "";
-      const subcategory = item.subcategory || "";
+    if (activeCategory !== "all") {
+      constraints.push(where("category", "==", activeCategory));
+    }
 
-      const matchesCategory =
-        activeCategory === "all" || category === activeCategory;
+    if (activeSubcategory !== "all") {
+      constraints.push(where("subcategory", "==", activeSubcategory));
+    }
 
-      const matchesSubcategory =
-        activeSubcategory === "all" ||
-        subcategory === activeSubcategory;
+    if (words.length) {
+      constraints.push(where("searchTerms", "array-contains", searchKey(words)));
+    } else if (ordered) {
+      constraints.push(orderBy("createdAt", "desc"));
+    }
 
-      const searchableText = [
-        item.title,
-        item.description,
-        item.country,
-        item.funding,
-        item.category,
-        item.subcategory,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
+    if (after) constraints.push(startAfter(after));
+    constraints.push(limit(PAGE_SIZE));
 
-      return (
-        matchesCategory &&
-        matchesSubcategory &&
-        (!term || searchableText.includes(term))
-      );
-    });
-  }, [opportunities, search, activeCategory, activeSubcategory]);
+    return query(collection(db, "opportunities"), ...constraints);
+  }
+
+  async function loadPage(reset) {
+    const id = reset ? ++requestId.current : requestId.current;
+    const words = searchWords(term);
+
+    if (reset) {
+      cursor.current = null;
+      setLoading(true);
+      setHasMore(false);
+    } else {
+      setLoadingMore(true);
+    }
+
+    try {
+      let snapshot;
+
+      try {
+        snapshot = await getDocs(
+          buildQuery(cursor.current, orderedOk.current, words)
+        );
+      } catch (err) {
+        // لو الفهرس المركب مش متعمل في Firebase، بنكمل من غير ترتيب بدل ما الموقع يقف.
+        if (err.code === "failed-precondition" && orderedOk.current && !words.length) {
+          orderedOk.current = false;
+          snapshot = await getDocs(buildQuery(cursor.current, false, words));
+        } else {
+          throw err;
+        }
+      }
+
+      if (id !== requestId.current) return;
+
+      const items = snapshot.docs
+        .map((document) => ({ id: document.id, ...document.data() }))
+        .filter((item) => !words.length || matchesAll(item, words));
+
+      cursor.current = snapshot.docs[snapshot.docs.length - 1] || cursor.current;
+      setHasMore(snapshot.docs.length === PAGE_SIZE);
+      setOpportunities((previous) => (reset ? items : [...previous, ...items]));
+      setError("");
+    } catch (err) {
+      console.error("Homepage opportunities error:", err);
+
+      if (id === requestId.current) {
+        setError("تعذر تحميل الفرص حاليًا. حاول تحديث الصفحة.");
+      }
+    } finally {
+      if (id === requestId.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    loadPage(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCategory, activeSubcategory, term]);
 
   const isFiltered =
-    search.trim() !== "" ||
-    activeCategory !== "all" ||
-    activeSubcategory !== "all";
+    term !== "" || activeCategory !== "all" || activeSubcategory !== "all";
 
-  const latestOpportunities =
-    showAll || isFiltered
-      ? filteredOpportunities
-      : filteredOpportunities.slice(0, 3);
+  const latestOpportunities = opportunities;
 
   function scrollToLatest() {
     document
@@ -189,7 +245,7 @@ export default function HomePage() {
     setActiveCategory("all");
     setActiveSubcategory("all");
     setSearch("");
-    setShowAll(true);
+    setTerm("");
   }
 
 
@@ -260,7 +316,7 @@ export default function HomePage() {
         <div className="x-total">
           <div>
             <small>إجمالي الفرص</small>
-            <strong>{loading || error ? "—" : opportunities.length.toLocaleString("en-US")}</strong>
+            <strong>{counts ? counts.total.toLocaleString("en-US") : "—"}</strong>
           </div>
         </div>
 
@@ -283,11 +339,9 @@ export default function HomePage() {
               <span className="x-card-text">
                 <strong>{title}</strong>
                 <small>
-                  {loading || error
-                    ? "—"
-                    : opportunities
-                        .filter((item) => (item.category || item.type) === id)
-                        .length.toLocaleString("en-US")}
+                  {counts
+                    ? (counts.byCategory[id] ?? 0).toLocaleString("en-US")
+                    : "—"}
                 </small>
               </span>
             </button>
@@ -350,10 +404,6 @@ export default function HomePage() {
             </button>
 
             {subcategories.map((subcategory) => {
-              const count = opportunities.filter(
-                (item) => item.subcategory === subcategory
-              ).length;
-
               return (
                 <button
                   type="button"
@@ -370,7 +420,6 @@ export default function HomePage() {
                   }
                 >
                   {subcategory}
-                  <span>{count}</span>
                 </button>
               );
             })}
@@ -383,11 +432,22 @@ export default function HomePage() {
           <div className="empty-state error-state">{error}</div>
         ) : latestOpportunities.length === 0 ? (
           <div className="empty-state">
-            {search ||
-            activeCategory !== "all" ||
-            activeSubcategory !== "all"
+            {isFiltered
               ? "لا توجد فرص مطابقة لاختياراتك."
               : "لا توجد فرص منشورة حاليًا."}
+
+            {hasMore && (
+              <div>
+                <button
+                  type="button"
+                  className="load-more"
+                  disabled={loadingMore}
+                  onClick={() => loadPage(false)}
+                >
+                  {loadingMore ? "جاري التحميل..." : "عرض نتائج أكثر"}
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <>
@@ -443,6 +503,19 @@ export default function HomePage() {
                 );
               })}
             </div>
+
+            {hasMore && (
+              <div className="more-opportunities">
+                <button
+                  type="button"
+                  className="load-more"
+                  disabled={loadingMore}
+                  onClick={() => loadPage(false)}
+                >
+                  {loadingMore ? "جاري التحميل..." : "عرض المزيد"}
+                </button>
+              </div>
+            )}
           </>
         )}
       </section>

@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -14,13 +14,22 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getCountFromServer,
   getDocs,
+  limit,
+  orderBy,
+  query,
   serverTimestamp,
+  startAfter,
   updateDoc,
+  where,
 } from "firebase/firestore";
 
 import { auth, db } from "../../lib/firebase";
 import Messages from "./Messages";
+import { makeSearchTerms } from "../../lib/search";
+
+const PAGE_SIZE = 30;
 
 const CATEGORIES = [
   { value: "scholarship", label: "منح دراسية" },
@@ -79,6 +88,10 @@ export default function AdminPage() {
   const [password, setPassword] = useState("");
 
   const [opportunities, setOpportunities] = useState([]);
+  const [counts, setCounts] = useState({ total: 0, published: 0, draft: 0 });
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const cursor = useRef(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
 
@@ -118,30 +131,58 @@ export default function AdminPage() {
     return () => unsubscribe();
   }, []);
 
-  async function loadOpportunities() {
-    setLoading(true);
+  async function loadCounts() {
+    try {
+      const base = collection(db, "opportunities");
+
+      const [total, published, draft] = await Promise.all([
+        getCountFromServer(base),
+        getCountFromServer(query(base, where("status", "==", "published"))),
+        getCountFromServer(query(base, where("status", "==", "draft"))),
+      ]);
+
+      setCounts({
+        total: total.data().count,
+        published: published.data().count,
+        draft: draft.data().count,
+      });
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  async function loadOpportunities(more = false) {
+    if (more) setLoadingMore(true);
+    else {
+      setLoading(true);
+      cursor.current = null;
+      loadCounts();
+    }
 
     try {
-      const snapshot = await getDocs(collection(db, "opportunities"));
+      const constraints = [orderBy("createdAt", "desc")];
+      if (more && cursor.current) constraints.push(startAfter(cursor.current));
+      constraints.push(limit(PAGE_SIZE));
+
+      const snapshot = await getDocs(
+        query(collection(db, "opportunities"), ...constraints)
+      );
 
       const items = snapshot.docs.map((item) => ({
         id: item.id,
         ...item.data(),
       }));
 
-      items.sort((a, b) => {
-        const dateA = a.createdAt?.seconds || 0;
-        const dateB = b.createdAt?.seconds || 0;
-        return dateB - dateA;
-      });
-
-      setOpportunities(items);
+      cursor.current = snapshot.docs[snapshot.docs.length - 1] || cursor.current;
+      setHasMore(snapshot.docs.length === PAGE_SIZE);
+      setOpportunities((previous) => (more ? [...previous, ...items] : items));
     } catch (err) {
       console.error(err);
       setError("حدث خطأ أثناء تحميل الفرص.");
     }
 
     setLoading(false);
+    setLoadingMore(false);
   }
 
   async function handleLogin(e) {
@@ -195,6 +236,7 @@ export default function AdminPage() {
         title: form.title.trim(),
         description: form.description.trim(),
         subcategory: form.subcategory || "",
+        searchTerms: makeSearchTerms(form.title, form.subcategory),
         updatedAt: serverTimestamp(),
         updatedBy: user.uid,
       };
@@ -283,14 +325,6 @@ export default function AdminPage() {
     setOpportunities([]);
   }
 
-  const publishedCount = opportunities.filter(
-    (item) => item.status === "published"
-  ).length;
-
-  const draftCount = opportunities.filter(
-    (item) => item.status === "draft"
-  ).length;
-
   if (checking) {
     return (
       <main className="admin-loading" dir="rtl">
@@ -372,15 +406,15 @@ export default function AdminPage() {
       <section className="stats-grid">
         <div className="stat-card">
           <span>إجمالي الفرص</span>
-          <strong>{opportunities.length}</strong>
+          <strong>{counts.total}</strong>
         </div>
         <div className="stat-card">
           <span>الفرص المنشورة</span>
-          <strong>{publishedCount}</strong>
+          <strong>{counts.published}</strong>
         </div>
         <div className="stat-card">
           <span>المسودات</span>
-          <strong>{draftCount}</strong>
+          <strong>{counts.draft}</strong>
         </div>
         <div className="stat-card">
           <span>التصنيفات الفرعية</span>
@@ -548,7 +582,7 @@ export default function AdminPage() {
             <p>جميع الفرص الموجودة في قاعدة البيانات.</p>
           </div>
 
-          <button className="outline-btn" onClick={loadOpportunities}>
+          <button className="outline-btn" onClick={() => loadOpportunities()}>
             تحديث القائمة ↻
           </button>
         </div>
@@ -625,6 +659,18 @@ export default function AdminPage() {
           </div>
         )}
       </section>
+
+      {hasMore && (
+        <div style={{ textAlign: "center", marginTop: 18 }}>
+          <button
+            className="outline-btn"
+            onClick={() => loadOpportunities(true)}
+            disabled={loadingMore}
+          >
+            {loadingMore ? "جاري التحميل..." : "تحميل المزيد من الفرص"}
+          </button>
+        </div>
+      )}
 
       <Messages />
 

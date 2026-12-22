@@ -1751,3 +1751,6 @@ a {
 .x-form button { border: 0; font: inherit; font-weight: 700; cursor: pointer; }
 .x-form button:disabled { opacity: .6; cursor: wait; }
 .x-form p { margin: 0; text-align: center; font-weight: 700; }
+
+.aafer-home .load-more { margin-top: 12px; padding: 11px 28px; font: inherit; font-weight: 700; color: white; background: #126044; border: 0; border-radius: 10px; cursor: pointer; }
+.aafer-home .load-more:disabled { opacity: .6; cursor: wait; }
