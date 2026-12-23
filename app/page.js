@@ -1,11 +1,11 @@
-
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   collection,
-  getCountFromServer,
+  doc,
+  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -24,6 +24,7 @@ import {
   Trophy,
   Users,
 } from "lucide-react";
+
 import SiteHeader from "../components/SiteHeader";
 import { db } from "../lib/firebase";
 import { decodeEntities } from "../lib/text";
@@ -113,31 +114,30 @@ export default function HomePage() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  // قراءة الإحصائيات من مستند واحد بدل استعلامات العد المتعددة.
   useEffect(() => {
     let active = true;
 
     async function loadCounts() {
       try {
-        const base = collection(db, "opportunities");
-        const published = where("status", "==", "published");
+        const snapshot = await getDoc(doc(db, "stats", "overview"));
 
-        const [total, ...perCategory] = await Promise.all([
-          getCountFromServer(query(base, published)),
-          ...categories.map((category) =>
-            getCountFromServer(
-              query(base, published, where("category", "==", category.id))
-            )
-          ),
-        ]);
+        if (!active || !snapshot.exists()) return;
 
-        if (!active) return;
+        const data = snapshot.data();
 
-        const byCategory = {};
-        categories.forEach((category, index) => {
-          byCategory[category.id] = perCategory[index].data().count;
+        if (
+          typeof data.total !== "number" ||
+          !data.byCategory ||
+          typeof data.byCategory !== "object"
+        ) {
+          return;
+        }
+
+        setCounts({
+          total: data.total,
+          byCategory: data.byCategory,
         });
-
-        setCounts({ total: total.data().count, byCategory });
       } catch (err) {
         console.error("Homepage counts error:", err);
       }
@@ -168,6 +168,7 @@ export default function HomePage() {
     }
 
     if (after) constraints.push(startAfter(after));
+
     constraints.push(limit(PAGE_SIZE));
 
     return query(collection(db, "opportunities"), ...constraints);
@@ -180,6 +181,7 @@ export default function HomePage() {
     if (reset) {
       cursor.current = null;
       setLoading(true);
+      setLoadingMore(false);
       setHasMore(false);
     } else {
       setLoadingMore(true);
@@ -193,8 +195,12 @@ export default function HomePage() {
           buildQuery(cursor.current, orderedOk.current, words)
         );
       } catch (err) {
-        // لو الفهرس المركب مش متعمل في Firebase، بنكمل من غير ترتيب بدل ما الموقع يقف.
-        if (err.code === "failed-precondition" && orderedOk.current && !words.length) {
+        // لو الفهرس المركب مش موجود، نكمل من غير ترتيب.
+        if (
+          err.code === "failed-precondition" &&
+          orderedOk.current &&
+          !words.length
+        ) {
           orderedOk.current = false;
           snapshot = await getDocs(buildQuery(cursor.current, false, words));
         } else {
@@ -237,9 +243,7 @@ export default function HomePage() {
   const latestOpportunities = opportunities;
 
   function scrollToLatest() {
-    document
-      .getElementById("latest")
-      ?.scrollIntoView({ behavior: "smooth" });
+    document.getElementById("latest")?.scrollIntoView({ behavior: "smooth" });
   }
 
   function resetFilters() {
@@ -249,15 +253,17 @@ export default function HomePage() {
     setTerm("");
   }
 
-
   return (
     <main className="aafer-home" dir="rtl">
-
       <SiteHeader />
 
       {/* HERO */}
       <section className="x-hero" id="home">
-        <img className="x-hero-art" src="/aafer-hero-books-globe.webp" alt="" />
+        <img
+          className="x-hero-art"
+          src="/aafer-hero-books-globe.webp"
+          alt=""
+        />
 
         <div className="x-hero-copy">
           <p className="x-kicker">منصة الفرص العالمية</p>
@@ -278,6 +284,7 @@ export default function HomePage() {
             <button type="submit" aria-label="ابحث">
               <Search size={22} />
             </button>
+
             <input
               type="search"
               placeholder="ابحث عن منحة أو كورس أو فرصة..."
@@ -317,7 +324,9 @@ export default function HomePage() {
         <div className="x-total">
           <div>
             <small>إجمالي الفرص</small>
-            <strong>{counts ? counts.total.toLocaleString("en-US") : "—"}</strong>
+            <strong>
+              {counts ? counts.total.toLocaleString("en-US") : "—"}
+            </strong>
           </div>
         </div>
 
@@ -337,6 +346,7 @@ export default function HomePage() {
               <span className="x-card-icon">
                 <Icon size={28} />
               </span>
+
               <span className="x-card-text">
                 <strong>{title}</strong>
                 <small>
@@ -404,26 +414,22 @@ export default function HomePage() {
               جميع التصنيفات
             </button>
 
-            {subcategories.map((subcategory) => {
-              return (
-                <button
-                  type="button"
-                  key={subcategory}
-                  className={`subcategory-chip ${
-                    activeSubcategory === subcategory ? "selected" : ""
-                  }`}
-                  onClick={() =>
-                    setActiveSubcategory(
-                      activeSubcategory === subcategory
-                        ? "all"
-                        : subcategory
-                    )
-                  }
-                >
-                  {subcategory}
-                </button>
-              );
-            })}
+            {subcategories.map((subcategory) => (
+              <button
+                type="button"
+                key={subcategory}
+                className={`subcategory-chip ${
+                  activeSubcategory === subcategory ? "selected" : ""
+                }`}
+                onClick={() =>
+                  setActiveSubcategory(
+                    activeSubcategory === subcategory ? "all" : subcategory
+                  )
+                }
+              >
+                {subcategory}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -525,13 +531,11 @@ export default function HomePage() {
       <footer className="site-footer">
         <div className="footer-brand">
           <img src="/aafer-logo-light.png" alt="عافر AAFER" />
-
           <p>فرص بلا حدود</p>
         </div>
 
         <div className="footer-column">
           <h3>روابط سريعة</h3>
-
           <Link href="/">الرئيسية</Link>
           <Link href="/about">عن الموقع</Link>
           <Link href="/contact">تواصل معنا</Link>
@@ -539,7 +543,6 @@ export default function HomePage() {
 
         <div className="footer-column">
           <h3>أقسام الموقع</h3>
-
           <a href="#categories">المنح الدراسية</a>
           <a href="#categories">الكورسات</a>
           <a href="#categories">التطوع</a>
@@ -548,7 +551,6 @@ export default function HomePage() {
 
         <div className="footer-column">
           <h3>الشراكات والتعاون</h3>
-
           <Link href="/partnerships">طلب شراكة</Link>
           <Link href="/contact">تواصل معنا</Link>
         </div>
@@ -564,7 +566,6 @@ export default function HomePage() {
           </div>
         </div>
       </footer>
-
     </main>
   );
 }
