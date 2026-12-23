@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+
 import {
   collection,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
@@ -13,6 +15,7 @@ import {
   startAfter,
   where,
 } from "firebase/firestore";
+
 import {
   CodeXml,
   GraduationCap,
@@ -28,9 +31,10 @@ import {
 import SiteHeader from "../components/SiteHeader";
 import { db } from "../lib/firebase";
 import { decodeEntities } from "../lib/text";
-import { matchesAll, searchKey, searchWords } from "../lib/search";
+import { matchesAll, searchWords } from "../lib/search";
 
 const PAGE_SIZE = 12;
+const SEARCH_BATCH_SIZE = 60;
 
 const categories = [
   { id: "scholarship", title: "المنح الدراسية", Icon: GraduationCap },
@@ -84,6 +88,7 @@ function getCategoryLabel(category) {
 
 function formatDate(value) {
   if (!value) return "غير محدد";
+
   if (typeof value === "string") return value;
 
   if (value?.toDate) {
@@ -99,28 +104,43 @@ export default function HomePage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState("");
+
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
+
   const [activeCategory, setActiveCategory] = useState("all");
   const [activeSubcategory, setActiveSubcategory] = useState("all");
+
   const [counts, setCounts] = useState(null);
 
   const cursor = useRef(null);
   const requestId = useRef(0);
-  const orderedOk = useRef(true);
+  const busy = useRef(false);
+
+  // ==========================================
+  // SEARCH DEBOUNCE
+  // ==========================================
 
   useEffect(() => {
-    const timer = setTimeout(() => setTerm(search.trim()), 400);
+    const timer = setTimeout(() => {
+      setTerm(search.trim());
+    }, 400);
+
     return () => clearTimeout(timer);
   }, [search]);
 
-  // قراءة الإحصائيات من مستند واحد بدل استعلامات العد المتعددة.
+  // ==========================================
+  // PLATFORM STATISTICS
+  // ==========================================
+
   useEffect(() => {
     let active = true;
 
     async function loadCounts() {
       try {
-        const snapshot = await getDoc(doc(db, "stats", "overview"));
+        const snapshot = await getDoc(
+          doc(db, "stats", "overview")
+        );
 
         if (!active || !snapshot.exists()) return;
 
@@ -150,100 +170,203 @@ export default function HomePage() {
     };
   }, []);
 
-  function buildQuery(after, ordered, words) {
-    const constraints = [where("status", "==", "published")];
+  // ==========================================
+  // FIRESTORE QUERY
+  // ==========================================
+
+  function buildQuery(after, words, batchSize) {
+    const constraints = [
+      where("status", "==", "published"),
+    ];
 
     if (activeCategory !== "all") {
-      constraints.push(where("category", "==", activeCategory));
+      constraints.push(
+        where("category", "==", activeCategory)
+      );
     }
 
     if (activeSubcategory !== "all") {
-      constraints.push(where("subcategory", "==", activeSubcategory));
+      constraints.push(
+        where("subcategory", "==", activeSubcategory)
+      );
     }
 
-    if (words.length) {
-      constraints.push(where("searchTerms", "array-contains", searchKey(words)));
-    } else if (ordered) {
+    // البحث يشمل جميع الفرص المنشورة
+    // وليس الفرص الموجودة في أول صفحة فقط.
+
+    if (words.length > 0) {
+      constraints.push(orderBy(documentId()));
+    } else {
       constraints.push(orderBy("createdAt", "desc"));
     }
 
-    if (after) constraints.push(startAfter(after));
+    if (after) {
+      constraints.push(startAfter(after));
+    }
 
-    constraints.push(limit(PAGE_SIZE));
+    constraints.push(limit(batchSize));
 
-    return query(collection(db, "opportunities"), ...constraints);
+    return query(
+      collection(db, "opportunities"),
+      ...constraints
+    );
   }
 
+  // ==========================================
+  // LOAD OPPORTUNITIES
+  // ==========================================
+
   async function loadPage(reset) {
-    const id = reset ? ++requestId.current : requestId.current;
+    if (!reset && busy.current) return;
+
+    const id = reset
+      ? ++requestId.current
+      : requestId.current;
+
     const words = searchWords(term);
+    const searching = words.length > 0;
+
+    busy.current = true;
 
     if (reset) {
       cursor.current = null;
+
+      setOpportunities([]);
       setLoading(true);
       setLoadingMore(false);
       setHasMore(false);
+      setError("");
     } else {
       setLoadingMore(true);
     }
 
     try {
-      let snapshot;
+      const results = [];
 
-      try {
-        snapshot = await getDocs(
-          buildQuery(cursor.current, orderedOk.current, words)
+      let lastDocument = cursor.current;
+      let moreAvailable = true;
+
+      // في حالة البحث نقرأ دفعات متتالية
+      // حتى نجد النتائج المطلوبة أو تنتهي البيانات.
+
+      while (
+        results.length < PAGE_SIZE &&
+        moreAvailable
+      ) {
+        const batchSize = searching
+          ? SEARCH_BATCH_SIZE
+          : PAGE_SIZE;
+
+        const snapshot = await getDocs(
+          buildQuery(
+            lastDocument,
+            words,
+            batchSize
+          )
         );
-      } catch (err) {
-        // لو الفهرس المركب مش موجود، نكمل من غير ترتيب.
-        if (
-          err.code === "failed-precondition" &&
-          orderedOk.current &&
-          !words.length
-        ) {
-          orderedOk.current = false;
-          snapshot = await getDocs(buildQuery(cursor.current, false, words));
-        } else {
-          throw err;
+
+        if (id !== requestId.current) return;
+
+        if (snapshot.empty) {
+          moreAvailable = false;
+          break;
         }
+
+        let processed = 0;
+
+        for (const document of snapshot.docs) {
+          processed++;
+
+          lastDocument = document;
+
+          const item = {
+            id: document.id,
+            ...document.data(),
+          };
+
+          const matched =
+            !searching ||
+            matchesAll(item, words);
+
+          if (matched) {
+            results.push(item);
+          }
+
+          if (results.length >= PAGE_SIZE) {
+            break;
+          }
+        }
+
+        // الاحتفاظ بمكان آخر مستند تمت قراءته
+        // حتى لا نفقد أي نتائج عند تحميل المزيد.
+
+        moreAvailable =
+          processed < snapshot.docs.length ||
+          snapshot.docs.length === batchSize;
+
+        if (!searching) break;
       }
 
       if (id !== requestId.current) return;
 
-      const items = snapshot.docs
-        .map((document) => ({ id: document.id, ...document.data() }))
-        .filter((item) => !words.length || matchesAll(item, words));
+      cursor.current = lastDocument;
 
-      cursor.current = snapshot.docs[snapshot.docs.length - 1] || cursor.current;
-      setHasMore(snapshot.docs.length === PAGE_SIZE);
-      setOpportunities((previous) => (reset ? items : [...previous, ...items]));
+      setHasMore(moreAvailable);
+
+      setOpportunities((previous) =>
+        reset
+          ? results
+          : [...previous, ...results]
+      );
+
       setError("");
     } catch (err) {
-      console.error("Homepage opportunities error:", err);
+      console.error(
+        "Homepage opportunities error:",
+        err
+      );
 
       if (id === requestId.current) {
-        setError("تعذر تحميل الفرص حاليًا. حاول تحديث الصفحة.");
+        setError(
+          "تعذر تحميل الفرص حاليًا. حاول تحديث الصفحة."
+        );
       }
     } finally {
       if (id === requestId.current) {
+        busy.current = false;
         setLoading(false);
         setLoadingMore(false);
       }
     }
   }
 
+  // ==========================================
+  // RELOAD WHEN FILTERS CHANGE
+  // ==========================================
+
   useEffect(() => {
     loadPage(true);
+
+    return () => {
+      requestId.current++;
+    };
+
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCategory, activeSubcategory, term]);
 
   const isFiltered =
-    term !== "" || activeCategory !== "all" || activeSubcategory !== "all";
+    term !== "" ||
+    activeCategory !== "all" ||
+    activeSubcategory !== "all";
 
   const latestOpportunities = opportunities;
 
   function scrollToLatest() {
-    document.getElementById("latest")?.scrollIntoView({ behavior: "smooth" });
+    document
+      .getElementById("latest")
+      ?.scrollIntoView({
+        behavior: "smooth",
+      });
   }
 
   function resetFilters() {
@@ -258,6 +381,7 @@ export default function HomePage() {
       <SiteHeader />
 
       {/* HERO */}
+
       <section className="x-hero" id="home">
         <img
           className="x-hero-art"
@@ -266,10 +390,15 @@ export default function HomePage() {
         />
 
         <div className="x-hero-copy">
-          <p className="x-kicker">منصة الفرص العالمية</p>
+          <p className="x-kicker">
+            منصة الفرص العالمية
+          </p>
 
           <h1>
-            <img src="/aafer-logo-clear.png" alt="عافر AAFER" />
+            <img
+              src="/aafer-logo-clear.png"
+              alt="عافر AAFER"
+            />
           </h1>
 
           <h2>فرصتك إلى العالم</h2>
@@ -278,34 +407,46 @@ export default function HomePage() {
             className="x-search"
             onSubmit={(event) => {
               event.preventDefault();
+              setTerm(search.trim());
               scrollToLatest();
             }}
           >
-            <button type="submit" aria-label="ابحث">
+            <button
+              type="submit"
+              aria-label="ابحث"
+            >
               <Search size={22} />
             </button>
 
             <input
               type="search"
-              placeholder="ابحث عن منحة أو كورس أو فرصة..."
+              placeholder="ابحث عن منحة أو كورس أو دولة..."
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) =>
+                setSearch(event.target.value)
+              }
             />
           </form>
         </div>
       </section>
 
       {/* FOUNDER */}
+
       <section className="founder-section">
         <div className="founder-content">
-          <span className="founder-kicker">مؤسس منصة عافر</span>
+          <span className="founder-kicker">
+            مؤسس منصة عافر
+          </span>
 
-          <h2>Mouaz Ayman Abdrabbo Farghaly</h2>
+          <h2>
+            Mouaz Ayman Abdrabbo Farghaly
+          </h2>
 
           <p>
-            تأسست عافر لتكون مساحة تجمع الفرص التعليمية والتطوعية
-            والتنافسية، وتساعد الشباب على اكتشاف إمكاناتهم والوصول
-            إلى فرص حقيقية تفتح لهم آفاقًا جديدة.
+            تأسست عافر لتكون مساحة تجمع الفرص التعليمية
+            والتطوعية والتنافسية، وتساعد الشباب على اكتشاف
+            إمكاناتهم والوصول إلى فرص حقيقية تفتح لهم
+            آفاقًا جديدة.
           </p>
 
           <div className="founder-signature">
@@ -315,17 +456,24 @@ export default function HomePage() {
         </div>
 
         <div className="founder-symbol">
-          <img src="/aafer-logo.png" alt="شعار عافر AAFER" />
+          <img
+            src="/aafer-logo.png"
+            alt="شعار عافر AAFER"
+          />
         </div>
       </section>
 
       {/* CATEGORIES */}
+
       <section className="x-categories" id="categories">
         <div className="x-total">
           <div>
             <small>إجمالي الفرص</small>
+
             <strong>
-              {counts ? counts.total.toLocaleString("en-US") : "—"}
+              {counts
+                ? counts.total.toLocaleString("en-US")
+                : "—"}
             </strong>
           </div>
         </div>
@@ -335,10 +483,15 @@ export default function HomePage() {
             <button
               type="button"
               key={id}
-              className={`x-card ${activeCategory === id ? "selected" : ""}`}
+              className={`x-card ${
+                activeCategory === id ? "selected" : ""
+              }`}
               aria-pressed={activeCategory === id}
               onClick={() => {
-                setActiveCategory(activeCategory === id ? "all" : id);
+                setActiveCategory(
+                  activeCategory === id ? "all" : id
+                );
+
                 setActiveSubcategory("all");
                 scrollToLatest();
               }}
@@ -349,9 +502,12 @@ export default function HomePage() {
 
               <span className="x-card-text">
                 <strong>{title}</strong>
+
                 <small>
                   {counts
-                    ? (counts.byCategory[id] ?? 0).toLocaleString("en-US")
+                    ? (
+                        counts.byCategory[id] ?? 0
+                      ).toLocaleString("en-US")
                     : "—"}
                 </small>
               </span>
@@ -361,12 +517,15 @@ export default function HomePage() {
       </section>
 
       {/* LATEST OPPORTUNITIES */}
+
       <section className="latest-section" id="latest">
         <div className="section-heading">
           <div>
             <h2>
-              {activeCategory === "all" &&
-              activeSubcategory === "all"
+              {term
+                ? "نتائج البحث"
+                : activeCategory === "all" &&
+                  activeSubcategory === "all"
                 ? "أحدث الفرص"
                 : "الفرص المتاحة"}
             </h2>
@@ -383,12 +542,33 @@ export default function HomePage() {
           </button>
         </div>
 
+        {/* SEARCH INFORMATION */}
+
+        {term && (
+          <div
+            style={{
+              marginBottom: 20,
+              lineHeight: 1.8,
+            }}
+          >
+            <strong>
+              نتائج البحث عن: {term}
+            </strong>
+          </div>
+        )}
+
+        {/* SUBCATEGORIES */}
+
         <div className="subcategory-area">
           <div className="subcategory-heading">
             <div>
-              <h3>تصفح حسب التخصص والاهتمام</h3>
+              <h3>
+                تصفح حسب التخصص والاهتمام
+              </h3>
+
               <p>
-                تصنيفات إضافية تساعدك في الوصول إلى الفرصة المناسبة.
+                تصنيفات إضافية تساعدك في الوصول
+                إلى الفرصة المناسبة.
               </p>
             </div>
 
@@ -396,7 +576,9 @@ export default function HomePage() {
               <button
                 type="button"
                 className="clear-filters"
-                onClick={() => setActiveSubcategory("all")}
+                onClick={() =>
+                  setActiveSubcategory("all")
+                }
               >
                 إلغاء التصفية
               </button>
@@ -407,9 +589,13 @@ export default function HomePage() {
             <button
               type="button"
               className={`subcategory-chip ${
-                activeSubcategory === "all" ? "selected" : ""
+                activeSubcategory === "all"
+                  ? "selected"
+                  : ""
               }`}
-              onClick={() => setActiveSubcategory("all")}
+              onClick={() =>
+                setActiveSubcategory("all")
+              }
             >
               جميع التصنيفات
             </button>
@@ -419,11 +605,15 @@ export default function HomePage() {
                 type="button"
                 key={subcategory}
                 className={`subcategory-chip ${
-                  activeSubcategory === subcategory ? "selected" : ""
+                  activeSubcategory === subcategory
+                    ? "selected"
+                    : ""
                 }`}
                 onClick={() =>
                   setActiveSubcategory(
-                    activeSubcategory === subcategory ? "all" : subcategory
+                    activeSubcategory === subcategory
+                      ? "all"
+                      : subcategory
                   )
                 }
               >
@@ -433,35 +623,32 @@ export default function HomePage() {
           </div>
         </div>
 
+        {/* OPPORTUNITIES RESULTS */}
+
         {loading ? (
-          <div className="empty-state">جاري تحميل الفرص...</div>
+          <div className="empty-state">
+            {term
+              ? "جاري البحث في الفرص..."
+              : "جاري تحميل الفرص..."}
+          </div>
         ) : error ? (
-          <div className="empty-state error-state">{error}</div>
+          <div className="empty-state error-state">
+            {error}
+          </div>
         ) : latestOpportunities.length === 0 ? (
           <div className="empty-state">
             {isFiltered
               ? "لا توجد فرص مطابقة لاختياراتك."
               : "لا توجد فرص منشورة حاليًا."}
-
-            {hasMore && (
-              <div>
-                <button
-                  type="button"
-                  className="load-more"
-                  disabled={loadingMore}
-                  onClick={() => loadPage(false)}
-                >
-                  {loadingMore ? "جاري التحميل..." : "عرض نتائج أكثر"}
-                </button>
-              </div>
-            )}
           </div>
         ) : (
           <>
             <div className="opportunity-grid">
               {latestOpportunities.map((item) => {
                 const category =
-                  item.category || item.type || "scholarship";
+                  item.category ||
+                  item.type ||
+                  "scholarship";
 
                 const image =
                   item.imageUrl ||
@@ -470,11 +657,17 @@ export default function HomePage() {
                   fallbackImages.scholarship;
 
                 return (
-                  <article className="opportunity-card" key={item.id}>
+                  <article
+                    className="opportunity-card"
+                    key={item.id}
+                  >
                     <div className="opportunity-image">
                       <img
                         src={image}
-                        alt={decodeEntities(item.title) || "صورة الفرصة"}
+                        alt={
+                          decodeEntities(item.title) ||
+                          "صورة الفرصة"
+                        }
                       />
 
                       <span className="opportunity-badge">
@@ -489,14 +682,19 @@ export default function HomePage() {
                         </span>
                       )}
 
-                      <h3>{decodeEntities(item.title) || "فرصة جديدة"}</h3>
+                      <h3>
+                        {decodeEntities(item.title) ||
+                          "فرصة جديدة"}
+                      </h3>
 
                       <p className="opportunity-country">
-                        <span>⌖</span> {item.country || "متاح للجميع"}
+                        <span>⌖</span>{" "}
+                        {item.country || "متاح للجميع"}
                       </p>
 
                       <p className="opportunity-deadline">
-                        <span>▦</span> آخر موعد: {formatDate(item.deadline)}
+                        <span>▦</span>{" "}
+                        آخر موعد: {formatDate(item.deadline)}
                       </p>
 
                       <Link
@@ -519,7 +717,9 @@ export default function HomePage() {
                   disabled={loadingMore}
                   onClick={() => loadPage(false)}
                 >
-                  {loadingMore ? "جاري التحميل..." : "عرض المزيد"}
+                  {loadingMore
+                    ? "جاري التحميل..."
+                    : "عرض المزيد"}
                 </button>
               </div>
             )}
@@ -528,14 +728,20 @@ export default function HomePage() {
       </section>
 
       {/* FOOTER */}
+
       <footer className="site-footer">
         <div className="footer-brand">
-          <img src="/aafer-logo-light.png" alt="عافر AAFER" />
+          <img
+            src="/aafer-logo-light.png"
+            alt="عافر AAFER"
+          />
+
           <p>فرص بلا حدود</p>
         </div>
 
         <div className="footer-column">
           <h3>روابط سريعة</h3>
+
           <Link href="/">الرئيسية</Link>
           <Link href="/about">عن الموقع</Link>
           <Link href="/contact">تواصل معنا</Link>
@@ -543,6 +749,7 @@ export default function HomePage() {
 
         <div className="footer-column">
           <h3>أقسام الموقع</h3>
+
           <a href="#categories">المنح الدراسية</a>
           <a href="#categories">الكورسات</a>
           <a href="#categories">التطوع</a>
@@ -551,8 +758,14 @@ export default function HomePage() {
 
         <div className="footer-column">
           <h3>الشراكات والتعاون</h3>
-          <Link href="/partnerships">طلب شراكة</Link>
-          <Link href="/contact">تواصل معنا</Link>
+
+          <Link href="/partnerships">
+            طلب شراكة
+          </Link>
+
+          <Link href="/contact">
+            تواصل معنا
+          </Link>
         </div>
 
         <div className="footer-bottom">
@@ -561,8 +774,13 @@ export default function HomePage() {
           </span>
 
           <div>
-            <Link href="/about">عن المنصة</Link>
-            <Link href="/contact">سياسة الخصوصية والاستفسارات</Link>
+            <Link href="/about">
+              عن المنصة
+            </Link>
+
+            <Link href="/contact">
+              سياسة الخصوصية والاستفسارات
+            </Link>
           </div>
         </div>
       </footer>
