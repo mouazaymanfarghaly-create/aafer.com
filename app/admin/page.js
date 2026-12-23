@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -20,6 +19,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   startAfter,
   updateDoc,
   where,
@@ -89,84 +89,178 @@ export default function AdminPage() {
   const [password, setPassword] = useState("");
 
   const [opportunities, setOpportunities] = useState([]);
-  const [counts, setCounts] = useState({ total: 0, published: 0, draft: 0 });
+  const [counts, setCounts] = useState({
+    total: 0,
+    published: 0,
+    draft: 0,
+  });
+
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const cursor = useRef(null);
+
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [updatingStats, setUpdatingStats] = useState(false);
+
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
-      setAuthorized(false);
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      async (currentUser) => {
+        setUser(currentUser);
+        setAuthorized(false);
 
-      if (!currentUser) {
-        setChecking(false);
-        return;
-      }
-
-      try {
-        const adminSnap = await getDoc(doc(db, "admins", currentUser.uid));
-
-        if (adminSnap.exists() && adminSnap.data().active === true) {
-          setAuthorized(true);
-          await loadOpportunities();
-        } else {
-          await signOut(auth);
-          setError("هذا الحساب غير مصرح له بدخول لوحة الإدارة.");
+        if (!currentUser) {
+          setChecking(false);
+          return;
         }
-      } catch (err) {
-        console.error(err);
-        setError("تعذر التحقق من صلاحيات الحساب.");
-      }
 
-      setChecking(false);
-    });
+        try {
+          const adminSnap = await getDoc(
+            doc(db, "admins", currentUser.uid)
+          );
+
+          if (
+            adminSnap.exists() &&
+            adminSnap.data().active === true
+          ) {
+            setAuthorized(true);
+            await loadOpportunities();
+          } else {
+            await signOut(auth);
+            setError("هذا الحساب غير مصرح له بدخول لوحة الإدارة.");
+          }
+        } catch (err) {
+          console.error(err);
+          setError("تعذر التحقق من صلاحيات الحساب.");
+        }
+
+        setChecking(false);
+      }
+    );
 
     return () => unsubscribe();
   }, []);
 
-  async function loadCounts() {
+  // ==========================================
+  // AAFER — STATISTICS
+  // ==========================================
+
+  async function rebuildStats() {
+    setUpdatingStats(true);
+
     try {
       const base = collection(db, "opportunities");
 
-      const [total, published, draft] = await Promise.all([
+      const [
+        totalSnap,
+        publishedSnap,
+        draftSnap,
+        ...categorySnaps
+      ] = await Promise.all([
         getCountFromServer(base),
-        getCountFromServer(query(base, where("status", "==", "published"))),
-        getCountFromServer(query(base, where("status", "==", "draft"))),
+
+        getCountFromServer(
+          query(base, where("status", "==", "published"))
+        ),
+
+        getCountFromServer(
+          query(base, where("status", "==", "draft"))
+        ),
+
+        ...CATEGORIES.map((category) =>
+          getCountFromServer(
+            query(
+              base,
+              where("status", "==", "published"),
+              where("category", "==", category.value)
+            )
+          )
+        ),
       ]);
 
-      setCounts({
-        total: total.data().count,
-        published: published.data().count,
-        draft: draft.data().count,
+      const byCategory = {};
+
+      CATEGORIES.forEach((category, index) => {
+        byCategory[category.value] =
+          categorySnaps[index].data().count;
       });
+
+      const newCounts = {
+        total: totalSnap.data().count,
+        published: publishedSnap.data().count,
+        draft: draftSnap.data().count,
+      };
+
+      await setDoc(
+        doc(db, "stats", "overview"),
+        {
+          ...newCounts,
+          byCategory,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      setCounts(newCounts);
+
+      return true;
     } catch (err) {
-      console.error(err);
+      console.error("Statistics error:", err);
+      setError(
+        "تعذر تحديث الإحصائيات. تحقق من صلاحيات stats في Firestore."
+      );
+      return false;
+    } finally {
+      setUpdatingStats(false);
     }
   }
 
+  async function handleRebuildStats() {
+    setError("");
+    setSuccess("");
+
+    const result = await rebuildStats();
+
+    if (result) {
+      setSuccess("تم تحديث إحصائيات المنصة بنجاح.");
+    }
+  }
+
+  // ==========================================
+  // LOAD OPPORTUNITIES
+  // ==========================================
+
   async function loadOpportunities(more = false) {
-    if (more) setLoadingMore(true);
-    else {
+    if (more) {
+      setLoadingMore(true);
+    } else {
       setLoading(true);
       cursor.current = null;
-      loadCounts();
     }
 
     try {
-      const constraints = [orderBy("createdAt", "desc")];
-      if (more && cursor.current) constraints.push(startAfter(cursor.current));
+      const constraints = [
+        orderBy("createdAt", "desc"),
+      ];
+
+      if (more && cursor.current) {
+        constraints.push(startAfter(cursor.current));
+      }
+
       constraints.push(limit(PAGE_SIZE));
 
       const snapshot = await getDocs(
-        query(collection(db, "opportunities"), ...constraints)
+        query(
+          collection(db, "opportunities"),
+          ...constraints
+        )
       );
 
       const items = snapshot.docs.map((item) => ({
@@ -174,17 +268,43 @@ export default function AdminPage() {
         ...item.data(),
       }));
 
-      cursor.current = snapshot.docs[snapshot.docs.length - 1] || cursor.current;
+      cursor.current =
+        snapshot.docs[snapshot.docs.length - 1] ||
+        cursor.current;
+
       setHasMore(snapshot.docs.length === PAGE_SIZE);
-      setOpportunities((previous) => (more ? [...previous, ...items] : items));
+
+      setOpportunities((previous) =>
+        more ? [...previous, ...items] : items
+      );
+
+      if (!more) {
+        const statsSnap = await getDoc(
+          doc(db, "stats", "overview")
+        );
+
+        if (statsSnap.exists()) {
+          const stats = statsSnap.data();
+
+          setCounts({
+            total: stats.total || 0,
+            published: stats.published || 0,
+            draft: stats.draft || 0,
+          });
+        }
+      }
     } catch (err) {
       console.error(err);
       setError("حدث خطأ أثناء تحميل الفرص.");
+    } finally {
+      setLoading(false);
+      setLoadingMore(false);
     }
-
-    setLoading(false);
-    setLoadingMore(false);
   }
+
+  // ==========================================
+  // AUTHENTICATION
+  // ==========================================
 
   async function handleLogin(e) {
     e.preventDefault();
@@ -192,23 +312,48 @@ export default function AdminPage() {
     setLoading(true);
 
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      await signInWithEmailAndPassword(
+        auth,
+        email.trim(),
+        password
+      );
     } catch (err) {
       console.error(err);
 
       const messages = {
-        "auth/invalid-credential": "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
-        "auth/user-not-found": "هذا الحساب غير موجود.",
-        "auth/wrong-password": "كلمة المرور غير صحيحة.",
-        "auth/invalid-email": "البريد الإلكتروني غير صحيح.",
-        "auth/too-many-requests": "محاولات كثيرة. حاول مرة أخرى لاحقًا.",
+        "auth/invalid-credential":
+          "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+        "auth/user-not-found":
+          "هذا الحساب غير موجود.",
+        "auth/wrong-password":
+          "كلمة المرور غير صحيحة.",
+        "auth/invalid-email":
+          "البريد الإلكتروني غير صحيح.",
+        "auth/too-many-requests":
+          "محاولات كثيرة. حاول مرة أخرى لاحقًا.",
       };
 
-      setError(messages[err.code] || "تعذر تسجيل الدخول. حاول مرة أخرى.");
+      setError(
+        messages[err.code] ||
+          "تعذر تسجيل الدخول. حاول مرة أخرى."
+      );
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   }
+
+  async function handleLogout() {
+    await signOut(auth);
+    setAuthorized(false);
+    setOpportunities([]);
+    setPassword("");
+    setError("");
+    setSuccess("");
+  }
+
+  // ==========================================
+  // FORM
+  // ==========================================
 
   function handleChange(e) {
     const { name, value } = e.target;
@@ -222,7 +367,10 @@ export default function AdminPage() {
   async function handleSave(e) {
     e.preventDefault();
 
-    if (!form.title.trim() || !form.description.trim()) {
+    if (
+      !form.title.trim() ||
+      !form.description.trim()
+    ) {
       setError("يرجى إدخال عنوان الفرصة والوصف.");
       return;
     }
@@ -237,7 +385,10 @@ export default function AdminPage() {
         title: form.title.trim(),
         description: form.description.trim(),
         subcategory: form.subcategory || "",
-        searchTerms: makeSearchTerms(form.title, form.subcategory),
+        searchTerms: makeSearchTerms(
+          form.title,
+          form.subcategory
+        ),
         updatedAt: serverTimestamp(),
         updatedBy: user.uid,
       };
@@ -250,11 +401,14 @@ export default function AdminPage() {
 
         setSuccess("تم تحديث الفرصة بنجاح.");
       } else {
-        await addDoc(collection(db, "opportunities"), {
-          ...opportunityData,
-          createdAt: serverTimestamp(),
-          createdBy: user.uid,
-        });
+        await addDoc(
+          collection(db, "opportunities"),
+          {
+            ...opportunityData,
+            createdAt: serverTimestamp(),
+            createdBy: user.uid,
+          }
+        );
 
         setSuccess("تمت إضافة الفرصة بنجاح.");
       }
@@ -262,13 +416,16 @@ export default function AdminPage() {
       setForm(EMPTY_FORM);
       setEditingId(null);
 
+      await rebuildStats();
       await loadOpportunities();
     } catch (err) {
       console.error(err);
-      setError("تعذر حفظ الفرصة. تحقق من صلاحيات Firestore.");
+      setError(
+        "تعذر حفظ الفرصة. تحقق من صلاحيات Firestore."
+      );
+    } finally {
+      setSaving(false);
     }
-
-    setSaving(false);
   }
 
   function startEditing(item) {
@@ -290,7 +447,10 @@ export default function AdminPage() {
     setError("");
     setSuccess("");
 
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
   }
 
   function cancelEditing() {
@@ -311,8 +471,18 @@ export default function AdminPage() {
     setSuccess("");
 
     try {
-      await deleteDoc(doc(db, "opportunities", id));
+      await deleteDoc(
+        doc(db, "opportunities", id)
+      );
+
+      if (editingId === id) {
+        setEditingId(null);
+        setForm(EMPTY_FORM);
+      }
+
       setSuccess("تم حذف الفرصة بنجاح.");
+
+      await rebuildStats();
       await loadOpportunities();
     } catch (err) {
       console.error(err);
@@ -320,11 +490,17 @@ export default function AdminPage() {
     }
   }
 
-  async function handleLogout() {
-    await signOut(auth);
-    setAuthorized(false);
-    setOpportunities([]);
+  async function handleImportDone() {
+    setSuccess("تم الانتهاء من الاستيراد.");
+    setError("");
+
+    await rebuildStats();
+    await loadOpportunities();
   }
+
+  // ==========================================
+  // LOADING SCREEN
+  // ==========================================
 
   if (checking) {
     return (
@@ -336,17 +512,26 @@ export default function AdminPage() {
     );
   }
 
+  // ==========================================
+  // LOGIN
+  // ==========================================
+
   if (!user || !authorized) {
     return (
       <main className="admin-login" dir="rtl">
         <div className="login-card">
-          <div className="admin-logo">AAF<span>ER</span></div>
+          <div className="admin-logo">
+            AAF<span>ER</span>
+          </div>
+
           <div className="login-icon">✦</div>
+
           <h1>لوحة الإدارة</h1>
           <p>تسجيل الدخول للمسؤولين المعتمدين فقط</p>
 
           <form onSubmit={handleLogin}>
             <label>البريد الإلكتروني</label>
+
             <input
               type="email"
               value={email}
@@ -356,6 +541,7 @@ export default function AdminPage() {
             />
 
             <label>كلمة المرور</label>
+
             <input
               type="password"
               value={password}
@@ -364,14 +550,25 @@ export default function AdminPage() {
               required
             />
 
-            {error && <div className="admin-alert error">{error}</div>}
+            {error && (
+              <div className="admin-alert error">
+                {error}
+              </div>
+            )}
 
-            <button className="primary-btn" disabled={loading}>
-              {loading ? "جاري تسجيل الدخول..." : "تسجيل الدخول"}
+            <button
+              className="primary-btn"
+              disabled={loading}
+            >
+              {loading
+                ? "جاري تسجيل الدخول..."
+                : "تسجيل الدخول"}
             </button>
           </form>
 
-          <a href="/" className="back-home">العودة إلى الموقع الرئيسي</a>
+          <a href="/" className="back-home">
+            العودة إلى الموقع الرئيسي
+          </a>
         </div>
 
         <AdminStyles />
@@ -379,17 +576,29 @@ export default function AdminPage() {
     );
   }
 
+  // ==========================================
+  // ADMIN DASHBOARD
+  // ==========================================
+
   return (
     <main className="admin-dashboard" dir="rtl">
       <header className="admin-header">
         <div>
-          <div className="admin-logo">AAF<span>ER</span></div>
+          <div className="admin-logo">
+            AAF<span>ER</span>
+          </div>
           <p>نظام إدارة الفرص</p>
         </div>
 
         <div className="header-actions">
-          <a href="/" className="outline-btn">عرض الموقع</a>
-          <button className="logout-btn" onClick={handleLogout}>
+          <a href="/" className="outline-btn">
+            عرض الموقع
+          </a>
+
+          <button
+            className="logout-btn"
+            onClick={handleLogout}
+          >
             تسجيل الخروج
           </button>
         </div>
@@ -397,10 +606,17 @@ export default function AdminPage() {
 
       <section className="admin-welcome">
         <div>
-          <span className="eyebrow">ADMINISTRATION PANEL</span>
+          <span className="eyebrow">
+            ADMINISTRATION PANEL
+          </span>
+
           <h1>مرحبًا بك في لوحة التحكم</h1>
-          <p>من هنا يمكنك إدارة الفرص المنشورة على منصة عافر.</p>
+
+          <p>
+            من هنا يمكنك إدارة الفرص المنشورة على منصة عافر.
+          </p>
         </div>
+
         <div className="welcome-symbol">✦</div>
       </section>
 
@@ -409,41 +625,79 @@ export default function AdminPage() {
           <span>إجمالي الفرص</span>
           <strong>{counts.total}</strong>
         </div>
+
         <div className="stat-card">
           <span>الفرص المنشورة</span>
           <strong>{counts.published}</strong>
         </div>
+
         <div className="stat-card">
           <span>المسودات</span>
           <strong>{counts.draft}</strong>
         </div>
+
         <div className="stat-card">
           <span>التصنيفات الفرعية</span>
           <strong>{SUBCATEGORIES.length}</strong>
         </div>
       </section>
 
-      {error && <div className="admin-alert error">{error}</div>}
-      {success && <div className="admin-alert success">{success}</div>}
+      <div className="stats-update">
+        <button
+          className="outline-btn"
+          onClick={handleRebuildStats}
+          disabled={updatingStats || saving}
+        >
+          {updatingStats
+            ? "جاري تحديث الإحصائيات..."
+            : "إعادة بناء إحصائيات المنصة ↻"}
+        </button>
+      </div>
+
+      {error && (
+        <div className="admin-alert error">
+          {error}
+        </div>
+      )}
+
+      {success && (
+        <div className="admin-alert success">
+          {success}
+        </div>
+      )}
 
       <section className="admin-section">
         <div className="section-heading">
           <div>
-            <span className="eyebrow">OPPORTUNITY MANAGEMENT</span>
-            <h2>{editingId ? "تعديل الفرصة" : "إضافة فرصة جديدة"}</h2>
+            <span className="eyebrow">
+              OPPORTUNITY MANAGEMENT
+            </span>
+
+            <h2>
+              {editingId
+                ? "تعديل الفرصة"
+                : "إضافة فرصة جديدة"}
+            </h2>
           </div>
 
           {editingId && (
-            <button className="outline-btn" onClick={cancelEditing}>
+            <button
+              className="outline-btn"
+              onClick={cancelEditing}
+            >
               إلغاء التعديل
             </button>
           )}
         </div>
 
-        <form className="opportunity-form" onSubmit={handleSave}>
+        <form
+          className="opportunity-form"
+          onSubmit={handleSave}
+        >
           <div className="form-grid">
             <div className="field full">
               <label>عنوان الفرصة *</label>
+
               <input
                 name="title"
                 value={form.title}
@@ -455,6 +709,7 @@ export default function AdminPage() {
 
             <div className="field">
               <label>القسم الأساسي *</label>
+
               <select
                 name="category"
                 value={form.category}
@@ -462,7 +717,10 @@ export default function AdminPage() {
                 required
               >
                 {CATEGORIES.map((category) => (
-                  <option key={category.value} value={category.value}>
+                  <option
+                    key={category.value}
+                    value={category.value}
+                  >
                     {category.label}
                   </option>
                 ))}
@@ -471,18 +729,26 @@ export default function AdminPage() {
 
             <div className="field">
               <label>التصنيف الفرعي</label>
+
               <select
                 name="subcategory"
                 value={form.subcategory}
                 onChange={handleChange}
               >
-                <option value="">بدون تصنيف فرعي</option>
+                <option value="">
+                  بدون تصنيف فرعي
+                </option>
+
                 {SUBCATEGORIES.map((subcategory) => (
-                  <option key={subcategory} value={subcategory}>
+                  <option
+                    key={subcategory}
+                    value={subcategory}
+                  >
                     {subcategory}
                   </option>
                 ))}
               </select>
+
               <small className="field-hint">
                 اختر التصنيف الأقرب لمحتوى الفرصة.
               </small>
@@ -490,6 +756,7 @@ export default function AdminPage() {
 
             <div className="field">
               <label>الدولة أو النطاق</label>
+
               <input
                 name="country"
                 value={form.country}
@@ -500,6 +767,7 @@ export default function AdminPage() {
 
             <div className="field">
               <label>آخر موعد للتقديم</label>
+
               <input
                 type="date"
                 name="deadline"
@@ -510,6 +778,7 @@ export default function AdminPage() {
 
             <div className="field">
               <label>التمويل أو التكلفة</label>
+
               <input
                 name="funding"
                 value={form.funding}
@@ -520,6 +789,7 @@ export default function AdminPage() {
 
             <div className="field full">
               <label>وصف الفرصة *</label>
+
               <textarea
                 name="description"
                 value={form.description}
@@ -532,6 +802,7 @@ export default function AdminPage() {
 
             <div className="field full">
               <label>رابط التقديم الرسمي</label>
+
               <input
                 type="url"
                 name="officialUrl"
@@ -543,6 +814,7 @@ export default function AdminPage() {
 
             <div className="field full">
               <label>رابط صورة الفرصة</label>
+
               <input
                 type="url"
                 name="imageUrl"
@@ -554,18 +826,27 @@ export default function AdminPage() {
 
             <div className="field">
               <label>حالة الفرصة</label>
+
               <select
                 name="status"
                 value={form.status}
                 onChange={handleChange}
               >
-                <option value="published">منشورة</option>
-                <option value="draft">مسودة</option>
+                <option value="published">
+                  منشورة
+                </option>
+
+                <option value="draft">
+                  مسودة
+                </option>
               </select>
             </div>
           </div>
 
-          <button className="primary-btn save-btn" disabled={saving}>
+          <button
+            className="primary-btn save-btn"
+            disabled={saving}
+          >
             {saving
               ? "جاري الحفظ..."
               : editingId
@@ -578,20 +859,33 @@ export default function AdminPage() {
       <section className="admin-section">
         <div className="section-heading">
           <div>
-            <span className="eyebrow">PUBLISHED CONTENT</span>
+            <span className="eyebrow">
+              PUBLISHED CONTENT
+            </span>
+
             <h2>إدارة الفرص</h2>
-            <p>جميع الفرص الموجودة في قاعدة البيانات.</p>
+
+            <p>
+              جميع الفرص الموجودة في قاعدة البيانات.
+            </p>
           </div>
 
-          <button className="outline-btn" onClick={() => loadOpportunities()}>
+          <button
+            className="outline-btn"
+            onClick={() => loadOpportunities()}
+          >
             تحديث القائمة ↻
           </button>
         </div>
 
         {loading ? (
-          <p className="empty-state">جاري تحميل الفرص...</p>
+          <p className="empty-state">
+            جاري تحميل الفرص...
+          </p>
         ) : opportunities.length === 0 ? (
-          <p className="empty-state">لا توجد فرص مضافة حتى الآن.</p>
+          <p className="empty-state">
+            لا توجد فرص مضافة حتى الآن.
+          </p>
         ) : (
           <div className="opportunities-list">
             {opportunities.map((item) => {
@@ -600,7 +894,10 @@ export default function AdminPage() {
               );
 
               return (
-                <article className="opportunity-item" key={item.id}>
+                <article
+                  className="opportunity-item"
+                  key={item.id}
+                >
                   <div className="opportunity-info">
                     <div className="item-meta">
                       <span className="category-tag">
@@ -620,7 +917,9 @@ export default function AdminPage() {
                             : "status draft"
                         }
                       >
-                        {item.status === "published" ? "منشورة" : "مسودة"}
+                        {item.status === "published"
+                          ? "منشورة"
+                          : "مسودة"}
                       </span>
                     </div>
 
@@ -633,9 +932,17 @@ export default function AdminPage() {
                     </p>
 
                     <div className="item-details">
-                      {item.country && <span>🌍 {item.country}</span>}
-                      {item.deadline && <span>📅 {item.deadline}</span>}
-                      {item.funding && <span>✦ {item.funding}</span>}
+                      {item.country && (
+                        <span>🌍 {item.country}</span>
+                      )}
+
+                      {item.deadline && (
+                        <span>📅 {item.deadline}</span>
+                      )}
+
+                      {item.funding && (
+                        <span>✦ {item.funding}</span>
+                      )}
                     </div>
                   </div>
 
@@ -662,18 +969,25 @@ export default function AdminPage() {
       </section>
 
       {hasMore && (
-        <div style={{ textAlign: "center", marginTop: 18 }}>
+        <div
+          style={{
+            textAlign: "center",
+            marginTop: 18,
+          }}
+        >
           <button
             className="outline-btn"
             onClick={() => loadOpportunities(true)}
             disabled={loadingMore}
           >
-            {loadingMore ? "جاري التحميل..." : "تحميل المزيد من الفرص"}
+            {loadingMore
+              ? "جاري التحميل..."
+              : "تحميل المزيد من الفرص"}
           </button>
         </div>
       )}
 
-      <ImportTool onDone={() => loadOpportunities()} />
+      <ImportTool onDone={handleImportDone} />
 
       <Messages />
 
@@ -690,14 +1004,20 @@ function AdminStyles() {
   return (
     <style jsx global>{`
       * { box-sizing: border-box; }
+
       body {
         margin: 0;
         background: #f5f7f5;
         color: #172d36;
         font-family: Arial, Tahoma, sans-serif;
       }
-      button, input, textarea, select { font: inherit; }
+
+      button, input, textarea, select {
+        font: inherit;
+      }
+
       button { cursor: pointer; }
+
       .admin-loading, .admin-login {
         min-height: 100vh;
         display: flex;
@@ -705,130 +1025,456 @@ function AdminStyles() {
         justify-content: center;
         padding: 24px;
       }
-      .admin-loading { flex-direction: column; gap: 14px; color: #52666b; }
+
+      .admin-loading {
+        flex-direction: column;
+        gap: 14px;
+        color: #52666b;
+      }
+
       .loader {
-        width: 38px; height: 38px;
+        width: 38px;
+        height: 38px;
         border: 4px solid #dce5df;
         border-top-color: #1e654f;
         border-radius: 50%;
         animation: spin .8s linear infinite;
       }
-      @keyframes spin { to { transform: rotate(360deg); } }
+
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+
       .login-card {
-        width: 100%; max-width: 440px;
-        background: white; padding: 42px;
+        width: 100%;
+        max-width: 440px;
+        background: white;
+        padding: 42px;
         border-radius: 20px;
         box-shadow: 0 12px 45px #183b3010;
         border: 1px solid #e5ebe7;
       }
+
       .admin-logo {
-        color: #17394a; font-size: 30px;
-        font-weight: 900; letter-spacing: 2px;
+        color: #17394a;
+        font-size: 30px;
+        font-weight: 900;
+        letter-spacing: 2px;
       }
+
       .admin-logo span { color: #267253; }
-      .login-icon { margin-top: 28px; color: #267253; font-size: 30px; }
-      .login-card h1 { margin: 10px 0; font-size: 27px; }
-      .login-card > p, .admin-welcome p { color: #718087; line-height: 1.8; }
-      .login-card form { display: flex; flex-direction: column; gap: 12px; margin-top: 28px; }
-      .login-card label, .field label { font-size: 14px; font-weight: 700; margin-bottom: 5px; }
-      .login-card input, .field input, .field textarea, .field select {
-        width: 100%; border: 1px solid #dce5df;
-        background: #fbfcfb; padding: 13px 14px;
-        border-radius: 9px; outline: none; color: #172d36;
+
+      .login-icon {
+        margin-top: 28px;
+        color: #267253;
+        font-size: 30px;
       }
-      .login-card input:focus, .field input:focus,
-      .field textarea:focus, .field select:focus {
-        border-color: #267253; box-shadow: 0 0 0 3px #26725315;
+
+      .login-card h1 {
+        margin: 10px 0;
+        font-size: 27px;
       }
+
+      .login-card > p, .admin-welcome p {
+        color: #718087;
+        line-height: 1.8;
+      }
+
+      .login-card form {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin-top: 28px;
+      }
+
+      .login-card label, .field label {
+        font-size: 14px;
+        font-weight: 700;
+        margin-bottom: 5px;
+      }
+
+      .login-card input,
+      .field input,
+      .field textarea,
+      .field select {
+        width: 100%;
+        border: 1px solid #dce5df;
+        background: #fbfcfb;
+        padding: 13px 14px;
+        border-radius: 9px;
+        outline: none;
+        color: #172d36;
+      }
+
+      .login-card input:focus,
+      .field input:focus,
+      .field textarea:focus,
+      .field select:focus {
+        border-color: #267253;
+        box-shadow: 0 0 0 3px #26725315;
+      }
+
       .primary-btn {
-        border: 0; border-radius: 9px; padding: 14px 22px;
-        background: #1d624b; color: white; font-weight: 700;
+        border: 0;
+        border-radius: 9px;
+        padding: 14px 22px;
+        background: #1d624b;
+        color: white;
+        font-weight: 700;
         transition: .2s;
       }
+
       .primary-btn:hover { background: #164c3a; }
-      .primary-btn:disabled { opacity: .6; cursor: wait; }
+
+      .primary-btn:disabled,
+      .outline-btn:disabled {
+        opacity: .6;
+        cursor: wait;
+      }
+
       .login-card .primary-btn { margin-top: 10px; }
+
       .back-home {
-        display: block; text-align: center; margin-top: 24px;
-        color: #60736c; text-decoration: none; font-size: 14px;
+        display: block;
+        text-align: center;
+        margin-top: 24px;
+        color: #60736c;
+        text-decoration: none;
+        font-size: 14px;
       }
-      .admin-dashboard { max-width: 1250px; margin: auto; padding: 28px 24px 45px; }
+
+      .admin-dashboard {
+        max-width: 1250px;
+        margin: auto;
+        padding: 28px 24px 45px;
+      }
+
       .admin-header {
-        display: flex; align-items: center; justify-content: space-between;
-        gap: 20px; padding-bottom: 22px; border-bottom: 1px solid #e1e8e3;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        padding-bottom: 22px;
+        border-bottom: 1px solid #e1e8e3;
       }
-      .admin-header p { margin: 5px 0 0; color: #718087; font-size: 13px; }
-      .header-actions { display: flex; gap: 10px; flex-wrap: wrap; }
-      .outline-btn, .logout-btn, .edit-btn, .delete-btn {
-        border: 1px solid #dce5df; background: white; color: #24433a;
-        padding: 10px 16px; border-radius: 8px;
-        text-decoration: none; font-size: 13px; font-weight: 700;
+
+      .admin-header p {
+        margin: 5px 0 0;
+        color: #718087;
+        font-size: 13px;
       }
-      .logout-btn, .delete-btn { color: #a43c3c; border-color: #f0dada; }
+
+      .header-actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .outline-btn, .logout-btn,
+      .edit-btn, .delete-btn {
+        border: 1px solid #dce5df;
+        background: white;
+        color: #24433a;
+        padding: 10px 16px;
+        border-radius: 8px;
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .logout-btn, .delete-btn {
+        color: #a43c3c;
+        border-color: #f0dada;
+      }
+
       .admin-welcome {
-        margin: 30px 0; padding: 30px; border-radius: 16px;
-        background: #17394a; color: white;
-        display: flex; align-items: center; justify-content: space-between;
+        margin: 30px 0;
+        padding: 30px;
+        border-radius: 16px;
+        background: #17394a;
+        color: white;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
         overflow: hidden;
       }
-      .admin-welcome h1 { margin: 10px 0; font-size: clamp(23px, 4vw, 34px); }
-      .admin-welcome p { color: #d0dedb; margin-bottom: 0; }
-      .eyebrow { color: #78ae91; font-size: 11px; font-weight: 800; letter-spacing: 1.5px; }
-      .welcome-symbol { font-size: 85px; color: #83b99b; opacity: .7; }
-      .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 30px; }
-      .stat-card { background: white; border: 1px solid #e5ebe7; border-radius: 13px; padding: 22px; }
-      .stat-card span { display: block; color: #718087; font-size: 13px; }
-      .stat-card strong { display: block; color: #1d624b; font-size: 30px; margin-top: 10px; }
-      .admin-section { background: white; border: 1px solid #e5ebe7; border-radius: 15px; padding: 27px; margin-top: 22px; }
-      .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 25px; }
-      .section-heading h2 { font-size: 23px; margin: 8px 0; }
-      .section-heading p { color: #718087; margin: 0; font-size: 13px; }
-      .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 19px; }
-      .field { display: flex; flex-direction: column; gap: 8px; }
+
+      .admin-welcome h1 {
+        margin: 10px 0;
+        font-size: clamp(23px, 4vw, 34px);
+      }
+
+      .admin-welcome p {
+        color: #d0dedb;
+        margin-bottom: 0;
+      }
+
+      .eyebrow {
+        color: #78ae91;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 1.5px;
+      }
+
+      .welcome-symbol {
+        font-size: 85px;
+        color: #83b99b;
+        opacity: .7;
+      }
+
+      .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 15px;
+        margin-bottom: 15px;
+      }
+
+      .stat-card {
+        background: white;
+        border: 1px solid #e5ebe7;
+        border-radius: 13px;
+        padding: 22px;
+      }
+
+      .stat-card span {
+        display: block;
+        color: #718087;
+        font-size: 13px;
+      }
+
+      .stat-card strong {
+        display: block;
+        color: #1d624b;
+        font-size: 30px;
+        margin-top: 10px;
+      }
+
+      .stats-update {
+        margin-bottom: 25px;
+      }
+
+      .admin-section {
+        background: white;
+        border: 1px solid #e5ebe7;
+        border-radius: 15px;
+        padding: 27px;
+        margin-top: 22px;
+      }
+
+      .section-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 15px;
+        margin-bottom: 25px;
+      }
+
+      .section-heading h2 {
+        font-size: 23px;
+        margin: 8px 0;
+      }
+
+      .section-heading p {
+        color: #718087;
+        margin: 0;
+        font-size: 13px;
+      }
+
+      .form-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 19px;
+      }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
       .field.full { grid-column: 1 / -1; }
-      .field textarea { resize: vertical; line-height: 1.8; }
-      .field-hint { color: #718087; font-size: 12px; }
-      .save-btn { margin-top: 22px; min-width: 180px; }
-      .opportunities-list { display: flex; flex-direction: column; gap: 13px; }
+
+      .field textarea {
+        resize: vertical;
+        line-height: 1.8;
+      }
+
+      .field-hint {
+        color: #718087;
+        font-size: 12px;
+      }
+
+      .save-btn {
+        margin-top: 22px;
+        min-width: 180px;
+      }
+
+      .opportunities-list {
+        display: flex;
+        flex-direction: column;
+        gap: 13px;
+      }
+
       .opportunity-item {
-        border: 1px solid #e6ece8; border-radius: 12px; padding: 20px;
-        display: flex; justify-content: space-between; align-items: center; gap: 20px;
+        border: 1px solid #e6ece8;
+        border-radius: 12px;
+        padding: 20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 20px;
       }
+
       .opportunity-info { min-width: 0; }
-      .item-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-      .category-tag, .subcategory-tag, .status {
-        padding: 5px 10px; border-radius: 20px; font-size: 11px; font-weight: 700;
+
+      .item-meta {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
       }
-      .category-tag { background: #edf4ef; color: #28634c; }
-      .subcategory-tag { background: #edf2f8; color: #244f72; }
-      .status.published { background: #e8f4ec; color: #26734d; }
-      .status.draft { background: #f4f0e5; color: #94702b; }
-      .opportunity-item h3 { margin: 12px 0 7px; font-size: 18px; }
-      .opportunity-item p { color: #718087; font-size: 13px; line-height: 1.8; margin: 0; }
-      .item-details { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; color: #63756e; font-size: 12px; }
-      .item-actions { display: flex; gap: 8px; flex-shrink: 0; }
-      .edit-btn { color: #1d624b; border-color: #d4e7dc; }
-      .empty-state { text-align: center; padding: 35px; color: #718087; background: #fafcfb; border-radius: 10px; }
-      .admin-alert { padding: 13px 16px; border-radius: 9px; margin: 15px 0; font-size: 13px; line-height: 1.7; }
-      .admin-alert.error { background: #fff0ef; color: #a43c3c; border: 1px solid #f2d4d1; }
-      .admin-alert.success { background: #edf7ef; color: #276442; border: 1px solid #d5e9da; }
-      .admin-footer { text-align: center; color: #84928c; padding: 35px 0 0; font-size: 12px; }
+
+      .category-tag, .subcategory-tag, .status {
+        padding: 5px 10px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .category-tag {
+        background: #edf4ef;
+        color: #28634c;
+      }
+
+      .subcategory-tag {
+        background: #edf2f8;
+        color: #244f72;
+      }
+
+      .status.published {
+        background: #e8f4ec;
+        color: #26734d;
+      }
+
+      .status.draft {
+        background: #f4f0e5;
+        color: #94702b;
+      }
+
+      .opportunity-item h3 {
+        margin: 12px 0 7px;
+        font-size: 18px;
+      }
+
+      .opportunity-item p {
+        color: #718087;
+        font-size: 13px;
+        line-height: 1.8;
+        margin: 0;
+      }
+
+      .item-details {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        margin-top: 12px;
+        color: #63756e;
+        font-size: 12px;
+      }
+
+      .item-actions {
+        display: flex;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .edit-btn {
+        color: #1d624b;
+        border-color: #d4e7dc;
+      }
+
+      .empty-state {
+        text-align: center;
+        padding: 35px;
+        color: #718087;
+        background: #fafcfb;
+        border-radius: 10px;
+      }
+
+      .admin-alert {
+        padding: 13px 16px;
+        border-radius: 9px;
+        margin: 15px 0;
+        font-size: 13px;
+        line-height: 1.7;
+      }
+
+      .admin-alert.error {
+        background: #fff0ef;
+        color: #a43c3c;
+        border: 1px solid #f2d4d1;
+      }
+
+      .admin-alert.success {
+        background: #edf7ef;
+        color: #276442;
+        border: 1px solid #d5e9da;
+      }
+
+      .admin-footer {
+        text-align: center;
+        color: #84928c;
+        padding: 35px 0 0;
+        font-size: 12px;
+      }
+
       @media (max-width: 750px) {
-        .stats-grid { grid-template-columns: repeat(2, 1fr); }
+        .stats-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+
         .admin-welcome { padding: 23px; }
+
         .welcome-symbol { font-size: 55px; }
-        .opportunity-item { align-items: flex-start; flex-direction: column; }
+
+        .opportunity-item {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+
         .item-actions { width: 100%; }
+
         .item-actions button { flex: 1; }
       }
+
       @media (max-width: 520px) {
-        .admin-dashboard { padding: 18px 13px 35px; }
-        .admin-header { align-items: flex-start; flex-direction: column; }
-        .admin-section { padding: 18px 14px; }
-        .form-grid { grid-template-columns: 1fr; }
+        .admin-dashboard {
+          padding: 18px 13px 35px;
+        }
+
+        .admin-header {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+
+        .admin-section {
+          padding: 18px 14px;
+        }
+
+        .form-grid {
+          grid-template-columns: 1fr;
+        }
+
         .field.full { grid-column: auto; }
-        .section-heading { align-items: flex-start; flex-direction: column; }
-        .login-card { padding: 28px 22px; }
+
+        .section-heading {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+
+        .login-card {
+          padding: 28px 22px;
+        }
       }
     `}</style>
   );
