@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -26,8 +27,11 @@ import {
 } from "firebase/firestore";
 
 import { auth, db } from "../../lib/firebase";
+
 import Messages from "./Messages";
 import ImportTool from "./ImportTool";
+import RebuildSearchIndex from "./RebuildSearchIndex";
+
 import { makeSearchTerms } from "../../lib/search";
 
 const PAGE_SIZE = 30;
@@ -89,6 +93,7 @@ export default function AdminPage() {
   const [password, setPassword] = useState("");
 
   const [opportunities, setOpportunities] = useState([]);
+
   const [counts, setCounts] = useState({
     total: 0,
     published: 0,
@@ -97,6 +102,7 @@ export default function AdminPage() {
 
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+
   const cursor = useRef(null);
 
   const [form, setForm] = useState(EMPTY_FORM);
@@ -108,6 +114,10 @@ export default function AdminPage() {
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  // ==========================================
+  // AUTHORIZATION
+  // ==========================================
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(
@@ -134,11 +144,17 @@ export default function AdminPage() {
             await loadOpportunities();
           } else {
             await signOut(auth);
-            setError("هذا الحساب غير مصرح له بدخول لوحة الإدارة.");
+
+            setError(
+              "هذا الحساب غير مصرح له بدخول لوحة الإدارة."
+            );
           }
         } catch (err) {
           console.error(err);
-          setError("تعذر التحقق من صلاحيات الحساب.");
+
+          setError(
+            "تعذر التحقق من صلاحيات الحساب."
+          );
         }
 
         setChecking(false);
@@ -149,7 +165,7 @@ export default function AdminPage() {
   }, []);
 
   // ==========================================
-  // AAFER — STATISTICS
+  // STATISTICS
   // ==========================================
 
   async function rebuildStats() {
@@ -167,11 +183,17 @@ export default function AdminPage() {
         getCountFromServer(base),
 
         getCountFromServer(
-          query(base, where("status", "==", "published"))
+          query(
+            base,
+            where("status", "==", "published")
+          )
         ),
 
         getCountFromServer(
-          query(base, where("status", "==", "draft"))
+          query(
+            base,
+            where("status", "==", "draft")
+          )
         ),
 
         ...CATEGORIES.map((category) =>
@@ -213,9 +235,11 @@ export default function AdminPage() {
       return true;
     } catch (err) {
       console.error("Statistics error:", err);
+
       setError(
         "تعذر تحديث الإحصائيات. تحقق من صلاحيات stats في Firestore."
       );
+
       return false;
     } finally {
       setUpdatingStats(false);
@@ -229,7 +253,9 @@ export default function AdminPage() {
     const result = await rebuildStats();
 
     if (result) {
-      setSuccess("تم تحديث إحصائيات المنصة بنجاح.");
+      setSuccess(
+        "تم تحديث إحصائيات المنصة بنجاح."
+      );
     }
   }
 
@@ -251,7 +277,9 @@ export default function AdminPage() {
       ];
 
       if (more && cursor.current) {
-        constraints.push(startAfter(cursor.current));
+        constraints.push(
+          startAfter(cursor.current)
+        );
       }
 
       constraints.push(limit(PAGE_SIZE));
@@ -272,7 +300,9 @@ export default function AdminPage() {
         snapshot.docs[snapshot.docs.length - 1] ||
         cursor.current;
 
-      setHasMore(snapshot.docs.length === PAGE_SIZE);
+      setHasMore(
+        snapshot.docs.length === PAGE_SIZE
+      );
 
       setOpportunities((previous) =>
         more ? [...previous, ...items] : items
@@ -295,7 +325,10 @@ export default function AdminPage() {
       }
     } catch (err) {
       console.error(err);
-      setError("حدث خطأ أثناء تحميل الفرص.");
+
+      setError(
+        "حدث خطأ أثناء تحميل الفرص."
+      );
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -303,11 +336,12 @@ export default function AdminPage() {
   }
 
   // ==========================================
-  // AUTHENTICATION
+  // LOGIN
   // ==========================================
 
   async function handleLogin(e) {
     e.preventDefault();
+
     setError("");
     setLoading(true);
 
@@ -323,12 +357,16 @@ export default function AdminPage() {
       const messages = {
         "auth/invalid-credential":
           "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+
         "auth/user-not-found":
           "هذا الحساب غير موجود.",
+
         "auth/wrong-password":
           "كلمة المرور غير صحيحة.",
+
         "auth/invalid-email":
           "البريد الإلكتروني غير صحيح.",
+
         "auth/too-many-requests":
           "محاولات كثيرة. حاول مرة أخرى لاحقًا.",
       };
@@ -344,6 +382,7 @@ export default function AdminPage() {
 
   async function handleLogout() {
     await signOut(auth);
+
     setAuthorized(false);
     setOpportunities([]);
     setPassword("");
@@ -371,7 +410,10 @@ export default function AdminPage() {
       !form.title.trim() ||
       !form.description.trim()
     ) {
-      setError("يرجى إدخال عنوان الفرصة والوصف.");
+      setError(
+        "يرجى إدخال عنوان الفرصة والوصف."
+      );
+
       return;
     }
 
@@ -382,13 +424,25 @@ export default function AdminPage() {
     try {
       const opportunityData = {
         ...form,
+
         title: form.title.trim(),
-        description: form.description.trim(),
-        subcategory: form.subcategory || "",
+
+        description:
+          form.description.trim(),
+
+        country:
+          form.country.trim(),
+
+        subcategory:
+          form.subcategory || "",
+
+        // فهرسة العنوان والتصنيف والدولة
         searchTerms: makeSearchTerms(
           form.title,
-          form.subcategory
+          form.subcategory,
+          form.country
         ),
+
         updatedAt: serverTimestamp(),
         updatedBy: user.uid,
       };
@@ -399,7 +453,9 @@ export default function AdminPage() {
           opportunityData
         );
 
-        setSuccess("تم تحديث الفرصة بنجاح.");
+        setSuccess(
+          "تم تحديث الفرصة بنجاح."
+        );
       } else {
         await addDoc(
           collection(db, "opportunities"),
@@ -410,7 +466,9 @@ export default function AdminPage() {
           }
         );
 
-        setSuccess("تمت إضافة الفرصة بنجاح.");
+        setSuccess(
+          "تمت إضافة الفرصة بنجاح."
+        );
       }
 
       setForm(EMPTY_FORM);
@@ -418,8 +476,10 @@ export default function AdminPage() {
 
       await rebuildStats();
       await loadOpportunities();
+
     } catch (err) {
       console.error(err);
+
       setError(
         "تعذر حفظ الفرصة. تحقق من صلاحيات Firestore."
       );
@@ -427,6 +487,10 @@ export default function AdminPage() {
       setSaving(false);
     }
   }
+
+  // ==========================================
+  // EDIT
+  // ==========================================
 
   function startEditing(item) {
     setEditingId(item.id);
@@ -460,6 +524,10 @@ export default function AdminPage() {
     setSuccess("");
   }
 
+  // ==========================================
+  // DELETE
+  // ==========================================
+
   async function handleDelete(id) {
     const confirmed = window.confirm(
       "هل أنت متأكد من حذف هذه الفرصة نهائيًا؟"
@@ -480,18 +548,31 @@ export default function AdminPage() {
         setForm(EMPTY_FORM);
       }
 
-      setSuccess("تم حذف الفرصة بنجاح.");
+      setSuccess(
+        "تم حذف الفرصة بنجاح."
+      );
 
       await rebuildStats();
       await loadOpportunities();
+
     } catch (err) {
       console.error(err);
-      setError("تعذر حذف الفرصة.");
+
+      setError(
+        "تعذر حذف الفرصة."
+      );
     }
   }
 
+  // ==========================================
+  // IMPORT
+  // ==========================================
+
   async function handleImportDone() {
-    setSuccess("تم الانتهاء من الاستيراد.");
+    setSuccess(
+      "تم الانتهاء من الاستيراد."
+    );
+
     setError("");
 
     await rebuildStats();
@@ -506,20 +587,26 @@ export default function AdminPage() {
     return (
       <main className="admin-loading" dir="rtl">
         <div className="loader"></div>
-        <p>جاري التحقق من صلاحيات الدخول...</p>
+
+        <p>
+          جاري التحقق من صلاحيات الدخول...
+        </p>
+
         <AdminStyles />
       </main>
     );
   }
 
   // ==========================================
-  // LOGIN
+  // LOGIN SCREEN
   // ==========================================
 
   if (!user || !authorized) {
     return (
       <main className="admin-login" dir="rtl">
+
         <div className="login-card">
+
           <div className="admin-logo">
             AAF<span>ER</span>
           </div>
@@ -527,15 +614,21 @@ export default function AdminPage() {
           <div className="login-icon">✦</div>
 
           <h1>لوحة الإدارة</h1>
-          <p>تسجيل الدخول للمسؤولين المعتمدين فقط</p>
+
+          <p>
+            تسجيل الدخول للمسؤولين المعتمدين فقط
+          </p>
 
           <form onSubmit={handleLogin}>
+
             <label>البريد الإلكتروني</label>
 
             <input
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) =>
+                setEmail(e.target.value)
+              }
               placeholder="admin@example.com"
               required
             />
@@ -545,7 +638,9 @@ export default function AdminPage() {
             <input
               type="password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) =>
+                setPassword(e.target.value)
+              }
               placeholder="أدخل كلمة المرور"
               required
             />
@@ -564,14 +659,17 @@ export default function AdminPage() {
                 ? "جاري تسجيل الدخول..."
                 : "تسجيل الدخول"}
             </button>
+
           </form>
 
           <a href="/" className="back-home">
             العودة إلى الموقع الرئيسي
           </a>
+
         </div>
 
         <AdminStyles />
+
       </main>
     );
   }
@@ -582,15 +680,19 @@ export default function AdminPage() {
 
   return (
     <main className="admin-dashboard" dir="rtl">
+
       <header className="admin-header">
+
         <div>
           <div className="admin-logo">
             AAF<span>ER</span>
           </div>
+
           <p>نظام إدارة الفرص</p>
         </div>
 
         <div className="header-actions">
+
           <a href="/" className="outline-btn">
             عرض الموقع
           </a>
@@ -601,26 +703,37 @@ export default function AdminPage() {
           >
             تسجيل الخروج
           </button>
+
         </div>
+
       </header>
 
       <section className="admin-welcome">
+
         <div>
+
           <span className="eyebrow">
             ADMINISTRATION PANEL
           </span>
 
-          <h1>مرحبًا بك في لوحة التحكم</h1>
+          <h1>
+            مرحبًا بك في لوحة التحكم
+          </h1>
 
           <p>
             من هنا يمكنك إدارة الفرص المنشورة على منصة عافر.
           </p>
+
         </div>
 
         <div className="welcome-symbol">✦</div>
+
       </section>
 
+      {/* STATISTICS */}
+
       <section className="stats-grid">
+
         <div className="stat-card">
           <span>إجمالي الفرص</span>
           <strong>{counts.total}</strong>
@@ -640,9 +753,11 @@ export default function AdminPage() {
           <span>التصنيفات الفرعية</span>
           <strong>{SUBCATEGORIES.length}</strong>
         </div>
+
       </section>
 
       <div className="stats-update">
+
         <button
           className="outline-btn"
           onClick={handleRebuildStats}
@@ -652,6 +767,7 @@ export default function AdminPage() {
             ? "جاري تحديث الإحصائيات..."
             : "إعادة بناء إحصائيات المنصة ↻"}
         </button>
+
       </div>
 
       {error && (
@@ -666,9 +782,14 @@ export default function AdminPage() {
         </div>
       )}
 
+      {/* ADD / EDIT OPPORTUNITY */}
+
       <section className="admin-section">
+
         <div className="section-heading">
+
           <div>
+
             <span className="eyebrow">
               OPPORTUNITY MANAGEMENT
             </span>
@@ -678,6 +799,7 @@ export default function AdminPage() {
                 ? "تعديل الفرصة"
                 : "إضافة فرصة جديدة"}
             </h2>
+
           </div>
 
           {editingId && (
@@ -688,14 +810,18 @@ export default function AdminPage() {
               إلغاء التعديل
             </button>
           )}
+
         </div>
 
         <form
           className="opportunity-form"
           onSubmit={handleSave}
         >
+
           <div className="form-grid">
+
             <div className="field full">
+
               <label>عنوان الفرصة *</label>
 
               <input
@@ -705,9 +831,11 @@ export default function AdminPage() {
                 placeholder="مثال: منحة دراسية ممولة بالكامل..."
                 required
               />
+
             </div>
 
             <div className="field">
+
               <label>القسم الأساسي *</label>
 
               <select
@@ -716,6 +844,7 @@ export default function AdminPage() {
                 onChange={handleChange}
                 required
               >
+
                 {CATEGORIES.map((category) => (
                   <option
                     key={category.value}
@@ -724,10 +853,13 @@ export default function AdminPage() {
                     {category.label}
                   </option>
                 ))}
+
               </select>
+
             </div>
 
             <div className="field">
+
               <label>التصنيف الفرعي</label>
 
               <select
@@ -735,6 +867,7 @@ export default function AdminPage() {
                 value={form.subcategory}
                 onChange={handleChange}
               >
+
                 <option value="">
                   بدون تصنيف فرعي
                 </option>
@@ -747,14 +880,17 @@ export default function AdminPage() {
                     {subcategory}
                   </option>
                 ))}
+
               </select>
 
               <small className="field-hint">
                 اختر التصنيف الأقرب لمحتوى الفرصة.
               </small>
+
             </div>
 
             <div className="field">
+
               <label>الدولة أو النطاق</label>
 
               <input
@@ -763,9 +899,11 @@ export default function AdminPage() {
                 onChange={handleChange}
                 placeholder="مصر / دولي / عن بُعد"
               />
+
             </div>
 
             <div className="field">
+
               <label>آخر موعد للتقديم</label>
 
               <input
@@ -774,9 +912,11 @@ export default function AdminPage() {
                 value={form.deadline}
                 onChange={handleChange}
               />
+
             </div>
 
             <div className="field">
+
               <label>التمويل أو التكلفة</label>
 
               <input
@@ -785,9 +925,11 @@ export default function AdminPage() {
                 onChange={handleChange}
                 placeholder="ممولة بالكامل / مجانية / جزئية"
               />
+
             </div>
 
             <div className="field full">
+
               <label>وصف الفرصة *</label>
 
               <textarea
@@ -798,9 +940,11 @@ export default function AdminPage() {
                 rows="6"
                 required
               />
+
             </div>
 
             <div className="field full">
+
               <label>رابط التقديم الرسمي</label>
 
               <input
@@ -810,9 +954,11 @@ export default function AdminPage() {
                 onChange={handleChange}
                 placeholder="https://..."
               />
+
             </div>
 
             <div className="field full">
+
               <label>رابط صورة الفرصة</label>
 
               <input
@@ -822,9 +968,11 @@ export default function AdminPage() {
                 onChange={handleChange}
                 placeholder="https://..."
               />
+
             </div>
 
             <div className="field">
+
               <label>حالة الفرصة</label>
 
               <select
@@ -832,6 +980,7 @@ export default function AdminPage() {
                 value={form.status}
                 onChange={handleChange}
               >
+
                 <option value="published">
                   منشورة
                 </option>
@@ -839,8 +988,11 @@ export default function AdminPage() {
                 <option value="draft">
                   مسودة
                 </option>
+
               </select>
+
             </div>
+
           </div>
 
           <button
@@ -853,12 +1005,19 @@ export default function AdminPage() {
                 ? "حفظ التعديلات"
                 : "إضافة الفرصة"}
           </button>
+
         </form>
+
       </section>
 
+      {/* OPPORTUNITIES LIST */}
+
       <section className="admin-section">
+
         <div className="section-heading">
+
           <div>
+
             <span className="eyebrow">
               PUBLISHED CONTENT
             </span>
@@ -868,38 +1027,52 @@ export default function AdminPage() {
             <p>
               جميع الفرص الموجودة في قاعدة البيانات.
             </p>
+
           </div>
 
           <button
             className="outline-btn"
             onClick={() => loadOpportunities()}
+            disabled={loading}
           >
             تحديث القائمة ↻
           </button>
+
         </div>
 
         {loading ? (
+
           <p className="empty-state">
             جاري تحميل الفرص...
           </p>
+
         ) : opportunities.length === 0 ? (
+
           <p className="empty-state">
             لا توجد فرص مضافة حتى الآن.
           </p>
+
         ) : (
+
           <div className="opportunities-list">
+
             {opportunities.map((item) => {
+
               const category = CATEGORIES.find(
                 (cat) => cat.value === item.category
               );
 
               return (
+
                 <article
                   className="opportunity-item"
                   key={item.id}
                 >
+
                   <div className="opportunity-info">
+
                     <div className="item-meta">
+
                       <span className="category-tag">
                         {category?.label || item.category}
                       </span>
@@ -921,6 +1094,7 @@ export default function AdminPage() {
                           ? "منشورة"
                           : "مسودة"}
                       </span>
+
                     </div>
 
                     <h3>{item.title}</h3>
@@ -932,6 +1106,7 @@ export default function AdminPage() {
                     </p>
 
                     <div className="item-details">
+
                       {item.country && (
                         <span>🌍 {item.country}</span>
                       )}
@@ -943,10 +1118,13 @@ export default function AdminPage() {
                       {item.funding && (
                         <span>✦ {item.funding}</span>
                       )}
+
                     </div>
+
                   </div>
 
                   <div className="item-actions">
+
                     <button
                       className="edit-btn"
                       onClick={() => startEditing(item)}
@@ -960,21 +1138,29 @@ export default function AdminPage() {
                     >
                       حذف
                     </button>
+
                   </div>
+
                 </article>
+
               );
             })}
+
           </div>
+
         )}
+
       </section>
 
       {hasMore && (
+
         <div
           style={{
             textAlign: "center",
             marginTop: 18,
           }}
         >
+
           <button
             className="outline-btn"
             onClick={() => loadOpportunities(true)}
@@ -984,10 +1170,22 @@ export default function AdminPage() {
               ? "جاري التحميل..."
               : "تحميل المزيد من الفرص"}
           </button>
+
         </div>
+
       )}
 
+      {/* IMPORT TOOL */}
+
       <ImportTool onDone={handleImportDone} />
+
+      {/* SEARCH INDEX REBUILD */}
+
+      <RebuildSearchIndex
+        disabled={saving || updatingStats}
+      />
+
+      {/* ADMIN MESSAGES */}
 
       <Messages />
 
@@ -996,14 +1194,22 @@ export default function AdminPage() {
       </footer>
 
       <AdminStyles />
+
     </main>
   );
 }
 
+// ==========================================
+// ADMIN STYLES
+// ==========================================
+
 function AdminStyles() {
   return (
     <style jsx global>{`
-      * { box-sizing: border-box; }
+
+      * {
+        box-sizing: border-box;
+      }
 
       body {
         margin: 0;
@@ -1016,9 +1222,12 @@ function AdminStyles() {
         font: inherit;
       }
 
-      button { cursor: pointer; }
+      button {
+        cursor: pointer;
+      }
 
-      .admin-loading, .admin-login {
+      .admin-loading,
+      .admin-login {
         min-height: 100vh;
         display: flex;
         align-items: center;
@@ -1042,7 +1251,9 @@ function AdminStyles() {
       }
 
       @keyframes spin {
-        to { transform: rotate(360deg); }
+        to {
+          transform: rotate(360deg);
+        }
       }
 
       .login-card {
@@ -1062,7 +1273,9 @@ function AdminStyles() {
         letter-spacing: 2px;
       }
 
-      .admin-logo span { color: #267253; }
+      .admin-logo span {
+        color: #267253;
+      }
 
       .login-icon {
         margin-top: 28px;
@@ -1075,7 +1288,8 @@ function AdminStyles() {
         font-size: 27px;
       }
 
-      .login-card > p, .admin-welcome p {
+      .login-card > p,
+      .admin-welcome p {
         color: #718087;
         line-height: 1.8;
       }
@@ -1087,7 +1301,8 @@ function AdminStyles() {
         margin-top: 28px;
       }
 
-      .login-card label, .field label {
+      .login-card label,
+      .field label {
         font-size: 14px;
         font-weight: 700;
         margin-bottom: 5px;
@@ -1124,7 +1339,9 @@ function AdminStyles() {
         transition: .2s;
       }
 
-      .primary-btn:hover { background: #164c3a; }
+      .primary-btn:hover {
+        background: #164c3a;
+      }
 
       .primary-btn:disabled,
       .outline-btn:disabled {
@@ -1132,7 +1349,9 @@ function AdminStyles() {
         cursor: wait;
       }
 
-      .login-card .primary-btn { margin-top: 10px; }
+      .login-card .primary-btn {
+        margin-top: 10px;
+      }
 
       .back-home {
         display: block;
@@ -1170,8 +1389,10 @@ function AdminStyles() {
         flex-wrap: wrap;
       }
 
-      .outline-btn, .logout-btn,
-      .edit-btn, .delete-btn {
+      .outline-btn,
+      .logout-btn,
+      .edit-btn,
+      .delete-btn {
         border: 1px solid #dce5df;
         background: white;
         color: #24433a;
@@ -1182,7 +1403,8 @@ function AdminStyles() {
         font-weight: 700;
       }
 
-      .logout-btn, .delete-btn {
+      .logout-btn,
+      .delete-btn {
         color: #a43c3c;
         border-color: #f0dada;
       }
@@ -1292,7 +1514,9 @@ function AdminStyles() {
         gap: 8px;
       }
 
-      .field.full { grid-column: 1 / -1; }
+      .field.full {
+        grid-column: 1 / -1;
+      }
 
       .field textarea {
         resize: vertical;
@@ -1325,7 +1549,9 @@ function AdminStyles() {
         gap: 20px;
       }
 
-      .opportunity-info { min-width: 0; }
+      .opportunity-info {
+        min-width: 0;
+      }
 
       .item-meta {
         display: flex;
@@ -1334,7 +1560,9 @@ function AdminStyles() {
         flex-wrap: wrap;
       }
 
-      .category-tag, .subcategory-tag, .status {
+      .category-tag,
+      .subcategory-tag,
+      .status {
         padding: 5px 10px;
         border-radius: 20px;
         font-size: 11px;
@@ -1429,25 +1657,36 @@ function AdminStyles() {
       }
 
       @media (max-width: 750px) {
+
         .stats-grid {
           grid-template-columns: repeat(2, 1fr);
         }
 
-        .admin-welcome { padding: 23px; }
+        .admin-welcome {
+          padding: 23px;
+        }
 
-        .welcome-symbol { font-size: 55px; }
+        .welcome-symbol {
+          font-size: 55px;
+        }
 
         .opportunity-item {
           align-items: flex-start;
           flex-direction: column;
         }
 
-        .item-actions { width: 100%; }
+        .item-actions {
+          width: 100%;
+        }
 
-        .item-actions button { flex: 1; }
+        .item-actions button {
+          flex: 1;
+        }
+
       }
 
       @media (max-width: 520px) {
+
         .admin-dashboard {
           padding: 18px 13px 35px;
         }
@@ -1465,7 +1704,9 @@ function AdminStyles() {
           grid-template-columns: 1fr;
         }
 
-        .field.full { grid-column: auto; }
+        .field.full {
+          grid-column: auto;
+        }
 
         .section-heading {
           align-items: flex-start;
@@ -1475,7 +1716,9 @@ function AdminStyles() {
         .login-card {
           padding: 28px 22px;
         }
+
       }
+
     `}</style>
   );
 }
