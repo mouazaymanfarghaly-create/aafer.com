@@ -7,7 +7,7 @@ const EMPTY = {
   title: "", organization: "", description: "", officialUrl: "", imageUrl: "", status: "published",
 };
 
-export default function PartnershipManager() {
+export default function PartnershipManager({ userId }) {
   const [form, setForm] = useState(EMPTY);
   const [editing, setEditing] = useState(null);
   const [items, setItems] = useState([]);
@@ -57,7 +57,7 @@ export default function PartnershipManager() {
     }
     setSaving(true);
     try {
-      await savePartnership(editing, form);
+      await savePartnership(editing, form, userId);
       setMessage(editing ? "تم حفظ التعديلات." : "تمت إضافة التعاون.");
       cancel();
       await refresh();
