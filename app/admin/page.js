@@ -29,6 +29,7 @@ import {
 import { auth, db } from "../../lib/firebase";
 
 import Messages from "./Messages";
+import PartnershipManager from "./PartnershipManager";
 import ImportTool from "./ImportTool";
 import RebuildSearchIndex from "./RebuildSearchIndex";
 
@@ -45,6 +46,7 @@ const CATEGORIES = [
   { value: "initiative", label: "مبادرات" },
   { value: "conference", label: "مؤتمرات" },
   { value: "forum", label: "منتديات" },
+  { value: "partnership", label: "تعاونات" },
 ];
 
 const SUBCATEGORIES = [
@@ -400,6 +402,7 @@ export default function AdminPage() {
     setForm((previous) => ({
       ...previous,
       [name]: value,
+      ...(name === "category" ? { subcategory: "" } : {}),
     }));
   }
 
@@ -782,6 +785,8 @@ export default function AdminPage() {
         </div>
       )}
 
+      <PartnershipManager userId={user.uid} />
+
       {/* ADD / EDIT OPPORTUNITY */}
 
       <section className="admin-section">
@@ -860,8 +865,11 @@ export default function AdminPage() {
 
             <div className="field">
 
-              <label>التصنيف الفرعي</label>
+              <label>{form.category === "partnership" ? "اسم الجهة" : "التصنيف الفرعي"}</label>
 
+              {form.category === "partnership" ? (
+                <input name="subcategory" value={form.subcategory} onChange={handleChange} placeholder="اسم الجهة المتعاونة" />
+              ) : (
               <select
                 name="subcategory"
                 value={form.subcategory}
@@ -882,6 +890,7 @@ export default function AdminPage() {
                 ))}
 
               </select>
+              )}
 
               <small className="field-hint">
                 اختر التصنيف الأقرب لمحتوى الفرصة.

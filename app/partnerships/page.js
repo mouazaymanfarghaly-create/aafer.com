@@ -1,20 +1,19 @@
-import Link from "next/link";
 import SiteHeader from "../../components/SiteHeader";
+import PartnershipList from "./PartnershipList";
 
 export const metadata = { title: "الشراكات والتعاونات", alternates: { canonical: "/partnerships" } };
 
 export default function Page() {
   return (
-    <main className="x-page">
+    <main className="x-page" dir="rtl">
       <SiteHeader />
-
       <section className="x-page-hero">
         <h1>الشراكات والتعاونات</h1>
-        <p>لطلب شراكة أو تعاون، راسلنا من صفحة تواصل معنا.</p>
+        <p>اكتشف التعاونات المنشورة على منصة عافر.</p>
       </section>
-
       <div className="x-page-body">
-        <Link href="/contact" className="x-cta">تواصل معنا ←</Link>
+        <PartnershipList />
+        <a href="/contact" className="x-cta">تواصل معنا ←</a>
       </div>
     </main>
   );

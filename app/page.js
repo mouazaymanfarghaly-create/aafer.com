@@ -239,7 +239,7 @@ export default function HomePage() {
       for (const item of batch.items) {
         processed++;
         offset++;
-        if (!words.length || matchesAll(item, words)) results.push(item);
+        if (item.category !== "partnership" && (!words.length || matchesAll(item, words))) results.push(item);
         if (results.length >= PAGE_SIZE) break;
       }
       more = processed < batch.items.length || batch.hasMore;
@@ -322,9 +322,9 @@ export default function HomePage() {
             ...document.data(),
           };
 
-          const matched =
-            !searching ||
-            matchesAll(item, words);
+          const matched = item.category !== "partnership" && (
+            !searching || matchesAll(item, words)
+          );
 
           if (matched) {
             results.push(item);
@@ -342,7 +342,7 @@ export default function HomePage() {
           processed < snapshot.docs.length ||
           snapshot.docs.length === batchSize;
 
-        if (!searching) break;
+
       }
 
       if (id !== requestId.current) return;
