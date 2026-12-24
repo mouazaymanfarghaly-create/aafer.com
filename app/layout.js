@@ -1,4 +1,5 @@
 import "./style.css";
+import VisitTracker from "../components/VisitTracker";
 import { GOOGLE_VERIFICATION, SITE_DESCRIPTION, SITE_URL } from "../lib/site";
 
 export const metadata = {
@@ -26,7 +27,7 @@ export const metadata = {
 export default function Layout({ children }) {
   return (
     <html lang="ar" dir="rtl">
-      <body>{children}</body>
+      <body><VisitTracker />{children}</body>
     </html>
   );
 }

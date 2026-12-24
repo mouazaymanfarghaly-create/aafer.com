@@ -29,6 +29,7 @@ import {
 import { auth, db } from "../../lib/firebase";
 
 import Messages from "./Messages";
+import VisitCounter from "./VisitCounter";
 import PartnershipManager from "./PartnershipManager";
 import AdminImagePicker from "../../components/AdminImagePicker";
 import { uploadAdminImage } from "../../lib/uploadAdminImage";
@@ -749,6 +750,7 @@ export default function AdminPage() {
       {/* STATISTICS */}
 
       <section className="stats-grid">
+        <VisitCounter />
 
         <div className="stat-card">
           <span>إجمالي الفرص</span>
