@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { listPartnerships, savePartnership } from "../../lib/partnerships";
+import AdminImagePicker from "../../components/AdminImagePicker";
+import { uploadAdminImage } from "../../lib/uploadAdminImage";
 
 const EMPTY = {
   title: "", organization: "", description: "", officialUrl: "", imageUrl: "", status: "published",
@@ -9,6 +11,7 @@ const EMPTY = {
 
 export default function PartnershipManager({ userId }) {
   const [form, setForm] = useState(EMPTY);
+  const [imageFile, setImageFile] = useState(null);
   const [editing, setEditing] = useState(null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -36,6 +39,7 @@ export default function PartnershipManager({ userId }) {
   }
 
   function cancel() {
+    setImageFile(null);
     setEditing(null);
     setForm(EMPTY);
   }
@@ -49,7 +53,7 @@ export default function PartnershipManager({ userId }) {
       setError("اكتب عنوان التعاون ووصفه.");
       return;
     }
-    for (const url of [form.officialUrl, form.imageUrl]) {
+    for (const url of [form.officialUrl]) {
       if (url.trim() && !/^https?:\/\//i.test(url.trim())) {
         setError("استخدم رابطًا يبدأ بـ https:// أو http://.");
         return;
@@ -57,19 +61,26 @@ export default function PartnershipManager({ userId }) {
     }
     setSaving(true);
     try {
-      await savePartnership(editing, form, userId);
+      let imageUrl = form.imageUrl || "";
+      if (imageFile) {
+        imageUrl = await uploadAdminImage(imageFile);
+        setForm(previous => ({ ...previous, imageUrl }));
+        setImageFile(null);
+      }
+      await savePartnership(editing, { ...form, imageUrl }, userId);
       setMessage(editing ? "تم حفظ التعديلات." : "تمت إضافة التعاون.");
       cancel();
       await refresh();
     } catch (err) {
       console.error("Partnership save:", err);
-      setError("تعذر حفظ التعاون. حاول مرة أخرى.");
+      setError(err.message?.startsWith("تعذر رفع الصورة") ? err.message : "تعذر حفظ التعاون. حاول مرة أخرى.");
     } finally {
       setSaving(false);
     }
   }
 
   function edit(item) {
+    setImageFile(null);
     setEditing(item.id);
     setForm({
       title: item.title || "", organization: item.organization || "",
@@ -111,10 +122,13 @@ export default function PartnershipManager({ userId }) {
             <label htmlFor="partner-url">رابط الجهة أو التعاون</label>
             <input id="partner-url" name="officialUrl" type="url" value={form.officialUrl} onChange={change} placeholder="https://..." />
           </div>
-          <div className="field">
-            <label htmlFor="partner-image">رابط الصورة</label>
-            <input id="partner-image" name="imageUrl" type="url" value={form.imageUrl} onChange={change} placeholder="https://..." />
-          </div>
+          <AdminImagePicker
+            file={imageFile}
+            imageUrl={form.imageUrl}
+            onFileChange={setImageFile}
+            onRemove={() => setForm(previous => ({ ...previous, imageUrl: "" }))}
+            disabled={saving}
+          />
           <div className="field">
             <label htmlFor="partner-status">الحالة</label>
             <select id="partner-status" name="status" value={form.status} onChange={change}>

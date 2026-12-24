@@ -30,6 +30,8 @@ import { auth, db } from "../../lib/firebase";
 
 import Messages from "./Messages";
 import PartnershipManager from "./PartnershipManager";
+import AdminImagePicker from "../../components/AdminImagePicker";
+import { uploadAdminImage } from "../../lib/uploadAdminImage";
 import ImportTool from "./ImportTool";
 import RebuildSearchIndex from "./RebuildSearchIndex";
 
@@ -108,6 +110,7 @@ export default function AdminPage() {
   const cursor = useRef(null);
 
   const [form, setForm] = useState(EMPTY_FORM);
+  const [imageFile, setImageFile] = useState(null);
   const [editingId, setEditingId] = useState(null);
 
   const [loading, setLoading] = useState(false);
@@ -425,8 +428,15 @@ export default function AdminPage() {
     setSuccess("");
 
     try {
+      let imageUrl = form.imageUrl || "";
+      if (imageFile) {
+        imageUrl = await uploadAdminImage(imageFile);
+        setForm(previous => ({ ...previous, imageUrl }));
+        setImageFile(null);
+      }
       const opportunityData = {
         ...form,
+        imageUrl,
 
         title: form.title.trim(),
 
@@ -475,6 +485,7 @@ export default function AdminPage() {
       }
 
       setForm(EMPTY_FORM);
+      setImageFile(null);
       setEditingId(null);
 
       await rebuildStats();
@@ -483,9 +494,9 @@ export default function AdminPage() {
     } catch (err) {
       console.error(err);
 
-      setError(
-        "تعذر حفظ الفرصة. تحقق من صلاحيات Firestore."
-      );
+      setError(err.message?.startsWith("تعذر رفع الصورة")
+        ? err.message
+        : "تعذر حفظ الفرصة. حاول مرة أخرى.");
     } finally {
       setSaving(false);
     }
@@ -496,6 +507,7 @@ export default function AdminPage() {
   // ==========================================
 
   function startEditing(item) {
+    setImageFile(null);
     setEditingId(item.id);
 
     setForm({
@@ -521,6 +533,7 @@ export default function AdminPage() {
   }
 
   function cancelEditing() {
+    setImageFile(null);
     setEditingId(null);
     setForm(EMPTY_FORM);
     setError("");
@@ -966,19 +979,13 @@ export default function AdminPage() {
 
             </div>
 
-            <div className="field full">
-
-              <label>رابط صورة الفرصة</label>
-
-              <input
-                type="url"
-                name="imageUrl"
-                value={form.imageUrl}
-                onChange={handleChange}
-                placeholder="https://..."
-              />
-
-            </div>
+            <AdminImagePicker
+              file={imageFile}
+              imageUrl={form.imageUrl}
+              onFileChange={setImageFile}
+              onRemove={() => setForm(previous => ({ ...previous, imageUrl: "" }))}
+              disabled={saving}
+            />
 
             <div className="field">
 
