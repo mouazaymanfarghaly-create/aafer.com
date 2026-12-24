@@ -29,6 +29,7 @@ import {
 import { auth, db } from "../../lib/firebase";
 
 import Messages from "./Messages";
+import PartnershipManager from "./PartnershipManager";
 import ImportTool from "./ImportTool";
 import RebuildSearchIndex from "./RebuildSearchIndex";
 
@@ -781,6 +782,8 @@ export default function AdminPage() {
           {success}
         </div>
       )}
+
+      <PartnershipManager />
 
       {/* ADD / EDIT OPPORTUNITY */}
 
