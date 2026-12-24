@@ -1,5 +1,5 @@
 import { SITE_URL } from "../lib/site";
-import { listPublishedIds } from "../lib/firestoreRest";
+import { listPublishedIds } from "../lib/supabaseOpportunities";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
