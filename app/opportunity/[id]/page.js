@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import SiteHeader from "../../../components/SiteHeader";
-import { getOpportunity } from "../../../lib/firestoreRest";
+import { getOpportunity } from "../../../lib/supabaseOpportunities";
 import { decodeEntities } from "../../../lib/text";
 
-export const revalidate = 86400;
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 function summary(text) {
   const clean = decodeEntities(text)
