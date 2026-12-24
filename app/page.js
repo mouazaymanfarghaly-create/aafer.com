@@ -30,6 +30,7 @@ import {
 
 import SiteHeader from "../components/SiteHeader";
 import { db } from "../lib/firebase";
+import { getPublishedPage, getCategoryCounts } from "../lib/opportunityClient";
 import { decodeEntities } from "../lib/text";
 import { matchesAll, searchWords } from "../lib/search";
 
@@ -116,6 +117,8 @@ export default function HomePage() {
   const cursor = useRef(null);
   const requestId = useRef(0);
   const busy = useRef(false);
+  const fallbackMode = useRef(false);
+  const fallbackOffset = useRef(0);
 
   // ==========================================
   // SEARCH DEBOUNCE
@@ -160,6 +163,12 @@ export default function HomePage() {
         });
       } catch (err) {
         console.error("Homepage counts error:", err);
+        try {
+          const data = await getCategoryCounts();
+          if (active) setCounts(data);
+        } catch (fallbackError) {
+          console.error("Fallback counts error:", fallbackError);
+        }
       }
     }
 
@@ -216,6 +225,32 @@ export default function HomePage() {
   // LOAD OPPORTUNITIES
   // ==========================================
 
+  async function loadFallback(reset, id, words) {
+    let offset = reset ? 0 : fallbackOffset.current;
+    const results = [];
+    let more = true;
+    while (results.length < PAGE_SIZE && more) {
+      const batch = await getPublishedPage({
+        category: activeCategory, subcategory: activeSubcategory, words,
+        offset, limit: words.length ? SEARCH_BATCH_SIZE : PAGE_SIZE,
+      });
+      if (id !== requestId.current) return;
+      let processed = 0;
+      for (const item of batch.items) {
+        processed++;
+        offset++;
+        if (!words.length || matchesAll(item, words)) results.push(item);
+        if (results.length >= PAGE_SIZE) break;
+      }
+      more = processed < batch.items.length || batch.hasMore;
+    }
+    if (id !== requestId.current) return;
+    fallbackOffset.current = offset;
+    setHasMore(more);
+    setOpportunities(previous => reset ? results : [...previous, ...results]);
+    setError("");
+  }
+
   async function loadPage(reset) {
     if (!reset && busy.current) return;
 
@@ -229,6 +264,8 @@ export default function HomePage() {
     busy.current = true;
 
     if (reset) {
+      fallbackMode.current = false;
+      fallbackOffset.current = 0;
       cursor.current = null;
 
       setOpportunities([]);
@@ -241,6 +278,10 @@ export default function HomePage() {
     }
 
     try {
+      if (fallbackMode.current) {
+        await loadFallback(reset, id, words);
+        return;
+      }
       const results = [];
 
       let lastDocument = cursor.current;
@@ -257,13 +298,10 @@ export default function HomePage() {
           ? SEARCH_BATCH_SIZE
           : PAGE_SIZE;
 
-        const snapshot = await getDocs(
-          buildQuery(
-            lastDocument,
-            words,
-            batchSize
-          )
-        );
+        const snapshot = await Promise.race([
+          getDocs(buildQuery(lastDocument, words, batchSize)),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Opportunity request timed out")), 8000)),
+        ]);
 
         if (id !== requestId.current) return;
 
@@ -326,10 +364,17 @@ export default function HomePage() {
         err
       );
 
+      if (id === requestId.current && !fallbackMode.current) {
+        fallbackMode.current = true;
+        try {
+          await loadFallback(true, id, words);
+          return;
+        } catch (fallbackError) {
+          console.error("Fallback opportunities error:", fallbackError);
+        }
+      }
       if (id === requestId.current) {
-        setError(
-          "تعذر تحميل الفرص حاليًا. حاول تحديث الصفحة."
-        );
+        setError("تعذر تحميل الفرص حاليًا. حاول تحديث الصفحة.");
       }
     } finally {
       if (id === requestId.current) {
