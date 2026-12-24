@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 
 import SiteHeader from "../components/SiteHeader";
-import { getCategoryCounts, getPublishedPage } from "../lib/supabaseOpportunities";
+import { getCategoryCounts, getPublishedPage } from "../lib/opportunityClient";
 import { decodeEntities } from "../lib/text";
 import { matchesAll, searchWords } from "../lib/search";
 
