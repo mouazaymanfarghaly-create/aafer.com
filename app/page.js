@@ -3,18 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
-import {
-  collection,
-  doc,
-  documentId,
-  getDoc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  startAfter,
-  where,
-} from "firebase/firestore";
 
 import {
   CodeXml,
@@ -29,7 +17,6 @@ import {
 } from "lucide-react";
 
 import SiteHeader from "../components/SiteHeader";
-import { db } from "../lib/firebase";
 import { getPublishedPage, getCategoryCounts } from "../lib/opportunityClient";
 import { decodeEntities } from "../lib/text";
 import { matchesAll, searchWords } from "../lib/search";
@@ -114,11 +101,9 @@ export default function HomePage() {
 
   const [counts, setCounts] = useState(null);
 
-  const cursor = useRef(null);
   const requestId = useRef(0);
   const busy = useRef(false);
-  const fallbackMode = useRef(false);
-  const fallbackOffset = useRef(0);
+  const offsetRef = useRef(0);
 
   // ==========================================
   // SEARCH DEBOUNCE
@@ -133,141 +118,21 @@ export default function HomePage() {
   }, [search]);
 
   // ==========================================
-  // PLATFORM STATISTICS
-  // ==========================================
-
+  // Platform statistics from Supabase
   useEffect(() => {
     let active = true;
-
-    async function loadCounts() {
-      try {
-        const snapshot = await getDoc(
-          doc(db, "stats", "overview")
-        );
-
-        if (!active || !snapshot.exists()) return;
-
-        const data = snapshot.data();
-
-        if (
-          typeof data.total !== "number" ||
-          !data.byCategory ||
-          typeof data.byCategory !== "object"
-        ) {
-          return;
-        }
-
-        setCounts({
-          total: data.total,
-          byCategory: data.byCategory,
-        });
-      } catch (err) {
-        console.error("Homepage counts error:", err);
-        try {
-          const data = await getCategoryCounts();
-          if (active) setCounts(data);
-        } catch (fallbackError) {
-          console.error("Fallback counts error:", fallbackError);
-        }
-      }
-    }
-
-    loadCounts();
-
-    return () => {
-      active = false;
-    };
+    getCategoryCounts().then(data => { if (active) setCounts(data); })
+      .catch(error => console.error("Homepage counts error:", error));
+    return () => { active = false; };
   }, []);
-
-  // ==========================================
-  // FIRESTORE QUERY
-  // ==========================================
-
-  function buildQuery(after, words, batchSize) {
-    const constraints = [
-      where("status", "==", "published"),
-    ];
-
-    if (activeCategory !== "all") {
-      constraints.push(
-        where("category", "==", activeCategory)
-      );
-    }
-
-    if (activeSubcategory !== "all") {
-      constraints.push(
-        where("subcategory", "==", activeSubcategory)
-      );
-    }
-
-    // البحث يشمل جميع الفرص المنشورة
-    // وليس الفرص الموجودة في أول صفحة فقط.
-
-    if (words.length > 0) {
-      constraints.push(orderBy(documentId()));
-    } else {
-      constraints.push(orderBy("createdAt", "desc"));
-    }
-
-    if (after) {
-      constraints.push(startAfter(after));
-    }
-
-    constraints.push(limit(batchSize));
-
-    return query(
-      collection(db, "opportunities"),
-      ...constraints
-    );
-  }
-
-  // ==========================================
-  // LOAD OPPORTUNITIES
-  // ==========================================
-
-  async function loadFallback(reset, id, words) {
-    let offset = reset ? 0 : fallbackOffset.current;
-    const results = [];
-    let more = true;
-    while (results.length < PAGE_SIZE && more) {
-      const batch = await getPublishedPage({
-        category: activeCategory, subcategory: activeSubcategory, words,
-        offset, limit: words.length ? SEARCH_BATCH_SIZE : PAGE_SIZE,
-      });
-      if (id !== requestId.current) return;
-      let processed = 0;
-      for (const item of batch.items) {
-        processed++;
-        offset++;
-        if (item.category !== "partnership" && (!words.length || matchesAll(item, words))) results.push(item);
-        if (results.length >= PAGE_SIZE) break;
-      }
-      more = processed < batch.items.length || batch.hasMore;
-    }
-    if (id !== requestId.current) return;
-    fallbackOffset.current = offset;
-    setHasMore(more);
-    setOpportunities(previous => reset ? results : [...previous, ...results]);
-    setError("");
-  }
 
   async function loadPage(reset) {
     if (!reset && busy.current) return;
-
-    const id = reset
-      ? ++requestId.current
-      : requestId.current;
-
+    const id = reset ? ++requestId.current : requestId.current;
     const words = searchWords(term);
-    const searching = words.length > 0;
-
     busy.current = true;
-
     if (reset) {
-      fallbackMode.current = false;
-      fallbackOffset.current = 0;
-      cursor.current = null;
-
+      offsetRef.current = 0;
       setOpportunities([]);
       setLoading(true);
       setLoadingMore(false);
@@ -276,106 +141,33 @@ export default function HomePage() {
     } else {
       setLoadingMore(true);
     }
-
     try {
-      if (fallbackMode.current) {
-        await loadFallback(reset, id, words);
-        return;
-      }
+      let offset = offsetRef.current;
+      let more = true;
       const results = [];
-
-      let lastDocument = cursor.current;
-      let moreAvailable = true;
-
-      // في حالة البحث نقرأ دفعات متتالية
-      // حتى نجد النتائج المطلوبة أو تنتهي البيانات.
-
-      while (
-        results.length < PAGE_SIZE &&
-        moreAvailable
-      ) {
-        const batchSize = searching
-          ? SEARCH_BATCH_SIZE
-          : PAGE_SIZE;
-
-        const snapshot = await Promise.race([
-          getDocs(buildQuery(lastDocument, words, batchSize)),
-          new Promise((_, reject) => setTimeout(() => reject(new Error("Opportunity request timed out")), 8000)),
-        ]);
-
+      while (results.length < PAGE_SIZE && more) {
+        const batch = await getPublishedPage({
+          category: activeCategory, subcategory: activeSubcategory, words,
+          offset, limit: words.length ? SEARCH_BATCH_SIZE : PAGE_SIZE,
+        });
         if (id !== requestId.current) return;
-
-        if (snapshot.empty) {
-          moreAvailable = false;
-          break;
-        }
-
         let processed = 0;
-
-        for (const document of snapshot.docs) {
+        for (const item of batch.items) {
           processed++;
-
-          lastDocument = document;
-
-          const item = {
-            id: document.id,
-            ...document.data(),
-          };
-
-          const matched = item.category !== "partnership" && (
-            !searching || matchesAll(item, words)
-          );
-
-          if (matched) {
-            results.push(item);
-          }
-
-          if (results.length >= PAGE_SIZE) {
-            break;
-          }
+          offset++;
+          if (item.category !== "partnership" && (!words.length || matchesAll(item, words))) results.push(item);
+          if (results.length >= PAGE_SIZE) break;
         }
-
-        // الاحتفاظ بمكان آخر مستند تمت قراءته
-        // حتى لا نفقد أي نتائج عند تحميل المزيد.
-
-        moreAvailable =
-          processed < snapshot.docs.length ||
-          snapshot.docs.length === batchSize;
-
-
+        more = processed < batch.items.length || batch.hasMore;
       }
-
       if (id !== requestId.current) return;
-
-      cursor.current = lastDocument;
-
-      setHasMore(moreAvailable);
-
-      setOpportunities((previous) =>
-        reset
-          ? results
-          : [...previous, ...results]
-      );
-
+      offsetRef.current = offset;
+      setHasMore(more);
+      setOpportunities(previous => reset ? results : [...previous, ...results]);
       setError("");
-    } catch (err) {
-      console.error(
-        "Homepage opportunities error:",
-        err
-      );
-
-      if (id === requestId.current && !fallbackMode.current) {
-        fallbackMode.current = true;
-        try {
-          await loadFallback(true, id, words);
-          return;
-        } catch (fallbackError) {
-          console.error("Fallback opportunities error:", fallbackError);
-        }
-      }
-      if (id === requestId.current) {
-        setError("تعذر تحميل الفرص حاليًا. حاول تحديث الصفحة.");
-      }
+    } catch (error) {
+      console.error("Homepage opportunities error:", error);
+      if (id === requestId.current) setError("تعذر تحميل الفرص حاليًا. حاول تحديث الصفحة.");
     } finally {
       if (id === requestId.current) {
         busy.current = false;
