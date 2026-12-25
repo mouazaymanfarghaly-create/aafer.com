@@ -1,5 +1,6 @@
 import Link from "next/link";
 import SiteHeader from "../../components/SiteHeader";
+import { FOUNDER_NAME } from "../../lib/site";
 
 export const metadata = { title: "عن المنصة", alternates: { canonical: "/about" } };
 
@@ -21,6 +22,11 @@ export default function About() {
             نجمع المنح الدراسية والكورسات وفرص التطوع والمسابقات والمؤتمرات،
             ونرتبها لتصل إلى ما يناسبك بسهولة.
           </p>
+        </article>
+
+        <article id="founder">
+          <h2>مؤسس منصة عافر</h2>
+          <p>{FOUNDER_NAME}</p>
         </article>
 
         <article id="vision">
