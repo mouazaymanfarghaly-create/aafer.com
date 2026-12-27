@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { FOUNDER_NAME, FOUNDER_NAME_AR } from "../lib/site";
 
 
 import {
@@ -276,8 +277,10 @@ export default function HomePage() {
           </span>
 
           <h2>
-            <Link href="/founder">Mouaz Ayman Abdrabbo Farghaly</Link>
+            <Link href="/founder">{FOUNDER_NAME_AR}</Link>
           </h2>
+
+          <p lang="en" dir="ltr">{FOUNDER_NAME}</p>
 
           <p>
             تأسست عافر لتكون مساحة تجمع الفرص التعليمية

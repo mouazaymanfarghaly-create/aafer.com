@@ -1,6 +1,6 @@
 import Link from "next/link";
 import SiteHeader from "../../components/SiteHeader";
-import { FOUNDER_NAME } from "../../lib/site";
+import { FOUNDER_NAME, FOUNDER_NAME_AR } from "../../lib/site";
 
 export const metadata = { title: "عن المنصة", alternates: { canonical: "/about" } };
 
@@ -26,7 +26,8 @@ export default function About() {
 
         <article id="founder">
           <h2>مؤسس منصة عافر</h2>
-          <p>{FOUNDER_NAME}</p>
+          <p><Link href="/founder">{FOUNDER_NAME_AR}</Link></p>
+          <p lang="en" dir="ltr">{FOUNDER_NAME}</p>
         </article>
 
         <article id="vision">

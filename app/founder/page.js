@@ -1,10 +1,10 @@
 import Link from "next/link";
 import SiteHeader from "../../components/SiteHeader";
-import { FOUNDER_NAME, SITE_NAME, SITE_URL } from "../../lib/site";
+import { FOUNDER_NAME, FOUNDER_NAME_AR, SITE_NAME, SITE_URL } from "../../lib/site";
 
 export const metadata = {
-  title: { absolute: `${FOUNDER_NAME} | مؤسس منصة عافر` },
-  description: `${FOUNDER_NAME} مؤسس منصة عافر للفرص العالمية، التي تجمع المنح والكورسات وفرص التطوع والمسابقات والمؤتمرات.`,
+  title: { absolute: `${FOUNDER_NAME_AR} | مؤسس منصة عافر` },
+  description: `${FOUNDER_NAME_AR} (${FOUNDER_NAME}) مؤسس منصة عافر للفرص العالمية، التي تجمع المنح والكورسات وفرص التطوع والمسابقات والمؤتمرات.`,
   alternates: { canonical: "/founder" },
 };
 
@@ -17,7 +17,8 @@ export default function FounderPage() {
     mainEntity: {
       "@type": "Person",
       "@id": SITE_URL + "/founder#person",
-      name: FOUNDER_NAME,
+      name: FOUNDER_NAME_AR,
+      alternateName: FOUNDER_NAME,
       url: SITE_URL + "/founder",
       jobTitle: "مؤسس منصة عافر",
     },
@@ -27,13 +28,14 @@ export default function FounderPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <SiteHeader />
       <section className="x-page-hero">
-        <h1>{FOUNDER_NAME}</h1>
+        <h1>{FOUNDER_NAME_AR}</h1>
+        <p lang="en" dir="ltr">{FOUNDER_NAME}</p>
         <p>مؤسس منصة عافر للفرص العالمية</p>
       </section>
       <div className="x-page-body">
         <article>
           <h2>من مؤسس منصة عافر للفرص العالمية؟</h2>
-          <p>{FOUNDER_NAME} هو مؤسس منصة عافر للفرص العالمية (AAFER).</p>
+          <p>{FOUNDER_NAME_AR} هو مؤسس منصة عافر للفرص العالمية (AAFER).</p>
           <p>تجمع منصة {SITE_NAME} المنح الدراسية والكورسات وفرص التطوع والمسابقات والمؤتمرات في مكان واحد.</p>
           <Link href="/about" className="x-cta">عن منصة عافر ←</Link>
         </article>
