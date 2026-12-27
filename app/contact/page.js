@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
-import { db } from "../../lib/firebase";
+import { supabase } from "../../lib/supabaseClient";
 import SiteHeader from "../../components/SiteHeader";
 
 const EMPTY = { name: "", phone: "", email: "", message: "" };
@@ -39,10 +38,8 @@ export default function Contact() {
     setStatus("sending");
 
     try {
-      await addDoc(collection(db, "messages"), {
-        ...data,
-        createdAt: serverTimestamp(),
-      });
+      const { error } = await supabase().from("messages").insert(data);
+      if (error) throw error;
       setForm(EMPTY);
       setStatus("sent");
     } catch (error) {

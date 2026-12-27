@@ -1,18 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import {
-  collection,
-  doc,
-  getDocs,
-  serverTimestamp,
-  writeBatch,
-} from "firebase/firestore";
-
-import { db } from "../../lib/firebase";
 import { recordKey, runImport } from "../../lib/importer";
+import { insertOpportunities, listExisting } from "../../lib/adminData";
 
-export default function ImportTool({ onDone }) {
+export default function ImportTool({ userId, onDone }) {
   const [file, setFile] = useState(null);
   const [max, setMax] = useState("");
   const [running, setRunning] = useState(false);
@@ -37,13 +29,7 @@ export default function ImportTool({ onDone }) {
 
       setMessage("بقرأ الفرص الموجودة عشان ما أكررهاش...");
 
-      const existing = await getDocs(
-        collection(db, "opportunities")
-      );
-
-      const existingKeys = existing.docs.map((item) =>
-        recordKey(item.data())
-      );
+      const existingKeys = (await listExisting()).map(recordKey);
 
       const result = await runImport({
         records,
@@ -57,25 +43,13 @@ export default function ImportTool({ onDone }) {
         },
 
         commit: async (chunk) => {
-          const batch = writeBatch(db);
-
-          for (const record of chunk) {
-            batch.set(
-              doc(collection(db, "opportunities")),
-              {
-                ...record,
-                createdAt: serverTimestamp(),
-              }
-            );
-          }
-
-          await batch.commit();
+          await insertOpportunities(chunk, userId);
           committed = true;
         },
       });
 
       setMessage(
-        `تمام. اتكتب ${result.written} فرصة، واتخطى ${result.skipped} موجودة قبل كده. جاري تحديث الإحصائيات...`
+        `تمام. اتكتب ${result.written} فرصة، واتخطى ${result.skipped} موجودة قبل كده. جاري تحديث القائمة...`
       );
 
       if (onDone) {
@@ -100,7 +74,7 @@ export default function ImportTool({ onDone }) {
         } catch (statsError) {
           console.error(statsError);
           setMessage((previous) =>
-            previous + " تعذر تحديث الإحصائيات، استخدم زر إعادة بنائها."
+            previous + " تعذر تحديث القائمة، حدّث الصفحة."
           );
         }
       }

@@ -1,15 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDocs,
-  orderBy,
-  query,
-} from "firebase/firestore";
-import { db } from "../../lib/firebase";
+import { supabase } from "../../lib/supabaseClient";
 
 export default function Messages() {
   const [items, setItems] = useState([]);
@@ -17,14 +9,14 @@ export default function Messages() {
 
   async function load() {
     try {
-      const snapshot = await getDocs(
-        query(collection(db, "messages"), orderBy("createdAt", "desc"))
-      );
-      setItems(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
-      setNote(snapshot.empty ? "لا توجد رسائل حتى الآن." : "");
+      const { data, error } = await supabase().from("messages").select("*")
+        .order("created_at", { ascending: false }).limit(500);
+      if (error) throw error;
+      setItems(data);
+      setNote(data.length ? "" : "لا توجد رسائل حتى الآن.");
     } catch (error) {
       console.error(error);
-      setNote("تعذر تحميل الرسائل. تأكد من نشر قواعد Firestore.");
+      setNote("تعذر تحميل الرسائل. حاول مرة أخرى.");
     }
   }
 
@@ -36,7 +28,8 @@ export default function Messages() {
     if (!window.confirm("حذف هذه الرسالة نهائيًا؟")) return;
 
     try {
-      await deleteDoc(doc(db, "messages", id));
+      const { error } = await supabase().from("messages").delete().eq("id", id);
+      if (error) throw error;
       await load();
     } catch (error) {
       console.error(error);
@@ -64,7 +57,7 @@ export default function Messages() {
               <div className="item-details">
                 <span dir="ltr">{item.phone}</span>
                 <span>{item.email}</span>
-                <span>{item.createdAt?.toDate?.().toLocaleString("ar-EG")}</span>
+                <span>{item.created_at && new Date(item.created_at).toLocaleString("ar-EG")}</span>
               </div>
             </div>
             <div className="item-actions">

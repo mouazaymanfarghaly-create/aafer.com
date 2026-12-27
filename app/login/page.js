@@ -3,8 +3,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { signInWithEmailAndPassword } from "firebase/auth";
-import { auth } from "../../lib/firebase";
+import { supabase, loginErrorMessage } from "../../lib/supabaseClient";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -23,33 +22,17 @@ export default function LoginPage() {
     setError("");
 
     try {
-      await signInWithEmailAndPassword(
-        auth,
-        email.trim(),
-        password
-      );
+      const { error: loginError } = await supabase().auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (loginError) throw loginError;
 
       router.replace("/admin");
     } catch (err) {
       console.error(err);
 
-      const messages = {
-        "auth/invalid-credential":
-          "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
-        "auth/user-not-found":
-          "هذا الحساب غير موجود.",
-        "auth/wrong-password":
-          "كلمة المرور غير صحيحة.",
-        "auth/invalid-email":
-          "البريد الإلكتروني غير صحيح.",
-        "auth/too-many-requests":
-          "محاولات كثيرة. حاول مرة أخرى لاحقًا.",
-      };
-
-      setError(
-        messages[err.code] ||
-        "تعذر تسجيل الدخول. حاول مرة أخرى."
-      );
+      setError(loginErrorMessage(err));
     } finally {
       setLoading(false);
     }

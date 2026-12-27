@@ -2,40 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import {
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  signOut,
-} from "firebase/auth";
-
-import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getCountFromServer,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  startAfter,
-  updateDoc,
-  where,
-} from "firebase/firestore";
-
-import { auth, db } from "../../lib/firebase";
-
 import Messages from "./Messages";
 import PartnershipManager from "./PartnershipManager";
 import AdminImagePicker from "../../components/AdminImagePicker";
 import { uploadAdminImage } from "../../lib/uploadAdminImage";
 import ImportTool from "./ImportTool";
-import RebuildSearchIndex from "./RebuildSearchIndex";
 
-import { makeSearchTerms } from "../../lib/search";
+import { supabase, isActiveAdmin, loginErrorMessage } from "../../lib/supabaseClient";
+import {
+  countOpportunities,
+  deleteOpportunity,
+  listOpportunities,
+  saveOpportunity,
+} from "../../lib/adminData";
 
 const PAGE_SIZE = 30;
 
@@ -107,7 +86,7 @@ export default function AdminPage() {
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const cursor = useRef(null);
+  const loaded = useRef(0);
 
   const [form, setForm] = useState(EMPTY_FORM);
   const [imageFile, setImageFile] = useState(null);
@@ -115,7 +94,6 @@ export default function AdminPage() {
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [updatingStats, setUpdatingStats] = useState(false);
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -125,144 +103,45 @@ export default function AdminPage() {
   // ==========================================
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(
-      auth,
-      async (currentUser) => {
-        setUser(currentUser);
-        setAuthorized(false);
+    let active = true;
+    let currentId = null;
 
-        if (!currentUser) {
-          setChecking(false);
-          return;
-        }
+    async function check(currentUser) {
+      if ((currentUser?.id || null) === currentId && currentId) return;
+      currentId = currentUser?.id || null;
+      setAuthorized(false);
+      setUser(currentUser);
 
+      if (currentUser) {
         try {
-          const adminSnap = await getDoc(
-            doc(db, "admins", currentUser.uid)
-          );
-
-          if (
-            adminSnap.exists() &&
-            adminSnap.data().active === true
-          ) {
+          if (await isActiveAdmin(currentUser.id)) {
+            if (!active) return;
             setAuthorized(true);
             await loadOpportunities();
           } else {
-            await signOut(auth);
-
-            setError(
-              "هذا الحساب غير مصرح له بدخول لوحة الإدارة."
-            );
+            await supabase().auth.signOut();
+            setError("هذا الحساب غير مصرح له بدخول لوحة الإدارة.");
           }
         } catch (err) {
           console.error(err);
-
-          setError(
-            "تعذر التحقق من صلاحيات الحساب."
-          );
+          currentId = null;
+          setError("تعذر التحقق من صلاحيات الحساب.");
         }
-
-        setChecking(false);
       }
-    );
 
-    return () => unsubscribe();
+      if (active) setChecking(false);
+    }
+
+    // setTimeout: لا تستدعي Supabase من داخل مستمع الجلسة نفسه
+    const { data } = supabase().auth.onAuthStateChange((event, session) => {
+      setTimeout(() => check(session?.user || null), 0);
+    });
+
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+    };
   }, []);
-
-  // ==========================================
-  // STATISTICS
-  // ==========================================
-
-  async function rebuildStats() {
-    setUpdatingStats(true);
-
-    try {
-      const base = collection(db, "opportunities");
-
-      const [
-        totalSnap,
-        publishedSnap,
-        draftSnap,
-        ...categorySnaps
-      ] = await Promise.all([
-        getCountFromServer(base),
-
-        getCountFromServer(
-          query(
-            base,
-            where("status", "==", "published")
-          )
-        ),
-
-        getCountFromServer(
-          query(
-            base,
-            where("status", "==", "draft")
-          )
-        ),
-
-        ...CATEGORIES.map((category) =>
-          getCountFromServer(
-            query(
-              base,
-              where("status", "==", "published"),
-              where("category", "==", category.value)
-            )
-          )
-        ),
-      ]);
-
-      const byCategory = {};
-
-      CATEGORIES.forEach((category, index) => {
-        byCategory[category.value] =
-          categorySnaps[index].data().count;
-      });
-
-      const newCounts = {
-        total: totalSnap.data().count,
-        published: publishedSnap.data().count,
-        draft: draftSnap.data().count,
-      };
-
-      await setDoc(
-        doc(db, "stats", "overview"),
-        {
-          ...newCounts,
-          byCategory,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-
-      setCounts(newCounts);
-
-      return true;
-    } catch (err) {
-      console.error("Statistics error:", err);
-
-      setError(
-        "تعذر تحديث الإحصائيات. تحقق من صلاحيات stats في Firestore."
-      );
-
-      return false;
-    } finally {
-      setUpdatingStats(false);
-    }
-  }
-
-  async function handleRebuildStats() {
-    setError("");
-    setSuccess("");
-
-    const result = await rebuildStats();
-
-    if (result) {
-      setSuccess(
-        "تم تحديث إحصائيات المنصة بنجاح."
-      );
-    }
-  }
 
   // ==========================================
   // LOAD OPPORTUNITIES
@@ -273,67 +152,20 @@ export default function AdminPage() {
       setLoadingMore(true);
     } else {
       setLoading(true);
-      cursor.current = null;
     }
 
     try {
-      const constraints = [
-        orderBy("createdAt", "desc"),
-      ];
+      const offset = more ? loaded.current : 0;
+      const items = await listOpportunities(offset, PAGE_SIZE);
 
-      if (more && cursor.current) {
-        constraints.push(
-          startAfter(cursor.current)
-        );
-      }
+      loaded.current = offset + items.length;
+      setHasMore(items.length === PAGE_SIZE);
+      setOpportunities((previous) => (more ? [...previous, ...items] : items));
 
-      constraints.push(limit(PAGE_SIZE));
-
-      const snapshot = await getDocs(
-        query(
-          collection(db, "opportunities"),
-          ...constraints
-        )
-      );
-
-      const items = snapshot.docs.map((item) => ({
-        id: item.id,
-        ...item.data(),
-      }));
-
-      cursor.current =
-        snapshot.docs[snapshot.docs.length - 1] ||
-        cursor.current;
-
-      setHasMore(
-        snapshot.docs.length === PAGE_SIZE
-      );
-
-      setOpportunities((previous) =>
-        more ? [...previous, ...items] : items
-      );
-
-      if (!more) {
-        const statsSnap = await getDoc(
-          doc(db, "stats", "overview")
-        );
-
-        if (statsSnap.exists()) {
-          const stats = statsSnap.data();
-
-          setCounts({
-            total: stats.total || 0,
-            published: stats.published || 0,
-            draft: stats.draft || 0,
-          });
-        }
-      }
+      if (!more) setCounts(await countOpportunities());
     } catch (err) {
       console.error(err);
-
-      setError(
-        "حدث خطأ أثناء تحميل الفرص."
-      );
+      setError("حدث خطأ أثناء تحميل الفرص.");
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -351,42 +183,21 @@ export default function AdminPage() {
     setLoading(true);
 
     try {
-      await signInWithEmailAndPassword(
-        auth,
-        email.trim(),
-        password
-      );
+      const { error: loginError } = await supabase().auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (loginError) throw loginError;
     } catch (err) {
       console.error(err);
-
-      const messages = {
-        "auth/invalid-credential":
-          "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
-
-        "auth/user-not-found":
-          "هذا الحساب غير موجود.",
-
-        "auth/wrong-password":
-          "كلمة المرور غير صحيحة.",
-
-        "auth/invalid-email":
-          "البريد الإلكتروني غير صحيح.",
-
-        "auth/too-many-requests":
-          "محاولات كثيرة. حاول مرة أخرى لاحقًا.",
-      };
-
-      setError(
-        messages[err.code] ||
-          "تعذر تسجيل الدخول. حاول مرة أخرى."
-      );
+      setError(loginErrorMessage(err));
     } finally {
       setLoading(false);
     }
   }
 
   async function handleLogout() {
-    await signOut(auth);
+    await supabase().auth.signOut();
 
     setAuthorized(false);
     setOpportunities([]);
@@ -434,61 +245,13 @@ export default function AdminPage() {
         setForm(previous => ({ ...previous, imageUrl }));
         setImageFile(null);
       }
-      const opportunityData = {
-        ...form,
-        imageUrl,
-
-        title: form.title.trim(),
-
-        description:
-          form.description.trim(),
-
-        country:
-          form.country.trim(),
-
-        subcategory:
-          form.subcategory || "",
-
-        // فهرسة العنوان والتصنيف والدولة
-        searchTerms: makeSearchTerms(
-          form.title,
-          form.subcategory,
-          form.country
-        ),
-
-        updatedAt: serverTimestamp(),
-        updatedBy: user.uid,
-      };
-
-      if (editingId) {
-        await updateDoc(
-          doc(db, "opportunities", editingId),
-          opportunityData
-        );
-
-        setSuccess(
-          "تم تحديث الفرصة بنجاح."
-        );
-      } else {
-        await addDoc(
-          collection(db, "opportunities"),
-          {
-            ...opportunityData,
-            createdAt: serverTimestamp(),
-            createdBy: user.uid,
-          }
-        );
-
-        setSuccess(
-          "تمت إضافة الفرصة بنجاح."
-        );
-      }
+      await saveOpportunity(editingId, { ...form, imageUrl }, user.id);
+      setSuccess(editingId ? "تم تحديث الفرصة بنجاح." : "تمت إضافة الفرصة بنجاح.");
 
       setForm(EMPTY_FORM);
       setImageFile(null);
       setEditingId(null);
 
-      await rebuildStats();
       await loadOpportunities();
 
     } catch (err) {
@@ -555,9 +318,7 @@ export default function AdminPage() {
     setSuccess("");
 
     try {
-      await deleteDoc(
-        doc(db, "opportunities", id)
-      );
+      await deleteOpportunity(id);
 
       if (editingId === id) {
         setEditingId(null);
@@ -568,7 +329,6 @@ export default function AdminPage() {
         "تم حذف الفرصة بنجاح."
       );
 
-      await rebuildStats();
       await loadOpportunities();
 
     } catch (err) {
@@ -591,7 +351,6 @@ export default function AdminPage() {
 
     setError("");
 
-    await rebuildStats();
     await loadOpportunities();
   }
 
@@ -772,20 +531,6 @@ export default function AdminPage() {
 
       </section>
 
-      <div className="stats-update">
-
-        <button
-          className="outline-btn"
-          onClick={handleRebuildStats}
-          disabled={updatingStats || saving}
-        >
-          {updatingStats
-            ? "جاري تحديث الإحصائيات..."
-            : "إعادة بناء إحصائيات المنصة ↻"}
-        </button>
-
-      </div>
-
       {error && (
         <div className="admin-alert error">
           {error}
@@ -798,7 +543,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      <PartnershipManager userId={user.uid} />
+      <PartnershipManager userId={user.id} />
 
       {/* ADD / EDIT OPPORTUNITY */}
 
@@ -1193,13 +938,7 @@ export default function AdminPage() {
 
       {/* IMPORT TOOL */}
 
-      <ImportTool onDone={handleImportDone} />
-
-      {/* SEARCH INDEX REBUILD */}
-
-      <RebuildSearchIndex
-        disabled={saving || updatingStats}
-      />
+      <ImportTool userId={user.id} onDone={handleImportDone} />
 
       {/* ADMIN MESSAGES */}
 
