@@ -1754,3 +1754,7 @@ a {
 
 .aafer-home .load-more { margin-top: 12px; padding: 11px 28px; font: inherit; font-weight: 700; color: white; background: #126044; border: 0; border-radius: 10px; cursor: pointer; }
 .aafer-home .load-more:disabled { opacity: .6; cursor: wait; }
+
+/* أقسام المنح واللغات */
+.aafer-home .x-categories a.x-card { text-decoration: none; color: inherit; min-height: 92px; }
+.aafer-home .x-categories > .section-heading { display: block; margin: 14px 0 18px; }

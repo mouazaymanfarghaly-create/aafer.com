@@ -11,6 +11,8 @@ const menuLinks = [
   ["/about#direction", "اتجاهنا"],
   ["/about#values", "قيمنا"],
   ["/#categories", "أقسام الفرص"],
+  ["/scholarships", "المنح حسب المرحلة"],
+  ["/languages", "كورسات اللغات"],
   ["/partnerships", "الشراكات والتعاونات"],
   ["/contact", "تواصل معنا"],
 ];

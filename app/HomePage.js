@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { FOUNDER_NAME, FOUNDER_NAME_AR } from "../lib/site";
 
 
@@ -18,8 +19,8 @@ import {
 } from "lucide-react";
 
 import SiteHeader from "../components/SiteHeader";
+import OpportunityCard from "../components/OpportunityCard";
 import { getPublishedPage, getCategoryCounts } from "../lib/opportunityClient";
-import { decodeEntities } from "../lib/text";
 import { matchesAll, searchWords } from "../lib/search";
 
 const PAGE_SIZE = 12;
@@ -75,19 +76,8 @@ function getCategoryLabel(category) {
   return categories.find((item) => item.id === category)?.title || "فرصة";
 }
 
-function formatDate(value) {
-  if (!value) return "غير محدد";
-
-  if (typeof value === "string") return value;
-
-  if (value?.toDate) {
-    return value.toDate().toLocaleDateString("ar-EG");
-  }
-
-  return "غير محدد";
-}
-
 export default function HomePage() {
+  const router = useRouter();
   const [opportunities, setOpportunities] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -329,6 +319,10 @@ export default function HomePage() {
               }`}
               aria-pressed={activeCategory === id}
               onClick={() => {
+                if (id === "scholarship") {
+                  router.push("/scholarships");
+                  return;
+                }
                 setActiveCategory(
                   activeCategory === id ? "all" : id
                 );
@@ -451,11 +445,13 @@ export default function HomePage() {
                     : ""
                 }`}
                 onClick={() =>
-                  setActiveSubcategory(
-                    activeSubcategory === subcategory
-                      ? "all"
-                      : subcategory
-                  )
+                  subcategory === "لغات"
+                    ? router.push("/languages")
+                    : setActiveSubcategory(
+                        activeSubcategory === subcategory
+                          ? "all"
+                          : subcategory
+                      )
                 }
               >
                 {subcategory}
@@ -485,69 +481,14 @@ export default function HomePage() {
         ) : (
           <>
             <div className="opportunity-grid">
-              {latestOpportunities.map((item) => {
-                const category =
-                  item.category ||
-                  item.type ||
-                  "scholarship";
-
-                const image =
-                  item.imageUrl ||
-                  item.image ||
-                  fallbackImages[category] ||
-                  fallbackImages.scholarship;
-
-                return (
-                  <article
-                    className="opportunity-card"
-                    key={item.id}
-                  >
-                    <div className="opportunity-image">
-                      <img
-                        src={image}
-                        alt={
-                          decodeEntities(item.title) ||
-                          "صورة الفرصة"
-                        }
-                      />
-
-                      <span className="opportunity-badge">
-                        {getCategoryLabel(category)}
-                      </span>
-                    </div>
-
-                    <div className="opportunity-content">
-                      {item.subcategory && (
-                        <span className="opportunity-subcategory">
-                          {item.subcategory}
-                        </span>
-                      )}
-
-                      <h3>
-                        {decodeEntities(item.title) ||
-                          "فرصة جديدة"}
-                      </h3>
-
-                      <p className="opportunity-country">
-                        <span>⌖</span>{" "}
-                        {item.country || "متاح للجميع"}
-                      </p>
-
-                      <p className="opportunity-deadline">
-                        <span>▦</span>{" "}
-                        آخر موعد: {formatDate(item.deadline)}
-                      </p>
-
-                      <Link
-                        href={`/opportunity/${item.id}`}
-                        className="opportunity-button"
-                      >
-                        عرض التفاصيل ←
-                      </Link>
-                    </div>
-                  </article>
-                );
-              })}
+              {latestOpportunities.map((item) => (
+                <OpportunityCard
+                  key={item.id}
+                  item={item}
+                  badge={getCategoryLabel(item.category)}
+                  fallbackImage={fallbackImages[item.category] || fallbackImages.scholarship}
+                />
+              ))}
             </div>
 
             {hasMore && (
@@ -591,7 +532,8 @@ export default function HomePage() {
         <div className="footer-column">
           <h3>أقسام الموقع</h3>
 
-          <a href="#categories">المنح الدراسية</a>
+          <Link href="/scholarships">المنح الدراسية</Link>
+          <Link href="/languages">كورسات اللغات</Link>
           <a href="#categories">الكورسات</a>
           <a href="#categories">التطوع</a>
           <a href="#categories">المسابقات</a>
