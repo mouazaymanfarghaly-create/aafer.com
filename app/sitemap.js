@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export default async function sitemap() {
-  const pages = ["", "/about", "/contact", "/partnerships"].map(
+  const pages = ["", "/about", "/founder", "/contact", "/partnerships"].map(
     (path) => ({
       url: `${SITE_URL}${path}`,
     })
