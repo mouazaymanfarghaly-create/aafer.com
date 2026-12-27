@@ -32,8 +32,9 @@ export default function FounderPage() {
       </section>
       <div className="x-page-body">
         <article>
-          <h2>عن مؤسس عافر</h2>
-          <p>{FOUNDER_NAME} هو مؤسس منصة {SITE_NAME}، التي تجمع المنح الدراسية والكورسات وفرص التطوع والمسابقات والمؤتمرات في مكان واحد.</p>
+          <h2>من مؤسس منصة عافر للفرص العالمية؟</h2>
+          <p>{FOUNDER_NAME} هو مؤسس منصة عافر للفرص العالمية (AAFER).</p>
+          <p>تجمع منصة {SITE_NAME} المنح الدراسية والكورسات وفرص التطوع والمسابقات والمؤتمرات في مكان واحد.</p>
           <Link href="/about" className="x-cta">عن منصة عافر ←</Link>
         </article>
       </div>
