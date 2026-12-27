@@ -1,7 +1,7 @@
 import HomePage from "./HomePage";
 import { FOUNDER_NAME, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "../lib/site";
 
-const title = `${FOUNDER_NAME} | مؤسس منصة عافر`;
+const title = `منصة عافر للفرص العالمية | المؤسس ${FOUNDER_NAME}`;
 
 export const metadata = {
   title: { absolute: title },
@@ -19,14 +19,14 @@ export default function Page() {
     "@graph": [
       {
         "@type": "WebSite", "@id": SITE_URL + "/#website",
-        url: SITE_URL + "/", name: SITE_NAME, alternateName: "AAFER",
+        url: SITE_URL + "/", name: SITE_NAME, alternateName: ["AAFER", "منصة عافر للفرص العالمية"],
         publisher: { "@id": SITE_URL + "/#organization" },
       },
       {
         "@type": "Organization", "@id": SITE_URL + "/#organization",
-        name: SITE_NAME, alternateName: "AAFER", url: SITE_URL + "/",
+        name: SITE_NAME, alternateName: ["AAFER", "منصة عافر للفرص العالمية"], url: SITE_URL + "/",
         logo: SITE_URL + "/aafer-logo.png",
-        founder: { "@type": "Person", "@id": SITE_URL + "/#founder", name: FOUNDER_NAME },
+        founder: { "@type": "Person", "@id": SITE_URL + "/founder#person", name: FOUNDER_NAME, url: SITE_URL + "/founder" },
       },
     ],
   };
