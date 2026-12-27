@@ -277,10 +277,11 @@ export default function HomePage() {
           </span>
 
           <h2>
-            <Link href="/founder">{FOUNDER_NAME_AR}</Link>
+            <Link href="/founder">
+              {FOUNDER_NAME_AR}
+              <span lang="en" dir="ltr" style={{ display: "block", fontSize: "inherit" }}>{FOUNDER_NAME}</span>
+            </Link>
           </h2>
-
-          <p lang="en" dir="ltr">{FOUNDER_NAME}</p>
 
           <p>
             تأسست عافر لتكون مساحة تجمع الفرص التعليمية

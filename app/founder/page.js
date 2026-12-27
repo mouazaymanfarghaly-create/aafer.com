@@ -28,8 +28,10 @@ export default function FounderPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <SiteHeader />
       <section className="x-page-hero">
-        <h1>{FOUNDER_NAME_AR}</h1>
-        <p lang="en" dir="ltr">{FOUNDER_NAME}</p>
+        <h1>
+          {FOUNDER_NAME_AR}
+          <span lang="en" dir="ltr" style={{ display: "block", fontSize: "inherit" }}>{FOUNDER_NAME}</span>
+        </h1>
         <p>مؤسس منصة عافر للفرص العالمية</p>
       </section>
       <div className="x-page-body">
