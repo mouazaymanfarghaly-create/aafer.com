@@ -276,7 +276,7 @@ export default function HomePage() {
           </span>
 
           <h2>
-            Mouaz Ayman Abdrabbo Farghaly
+            <Link href="/founder">Mouaz Ayman Abdrabbo Farghaly</Link>
           </h2>
 
           <p>
