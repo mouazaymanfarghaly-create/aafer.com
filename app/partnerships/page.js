@@ -1,6 +1,8 @@
 import SiteHeader from "../../components/SiteHeader";
 import PartnershipList from "./PartnershipList";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = { title: "الشراكات والتعاونات", alternates: { canonical: "/partnerships" } };
 
 export default function Page() {
